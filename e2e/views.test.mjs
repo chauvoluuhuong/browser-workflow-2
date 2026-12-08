@@ -463,7 +463,8 @@ const PANEL_PAGE = `<!doctype html><html><head><meta charset="utf-8"><link rel="
   window.__update = (patch) => { Object.assign(window.__cfg, patch); window.__emit('chat.update', { state: window.__cfg.state, entries: window.__cfg.entries }); };
   window.start = async (cfg) => {
     window.__cfg = cfg;
-    if (cfg.startWith) localStorage.setItem('bw.startWith', cfg.startWith); else localStorage.removeItem('bw.startWith');
+    // An older panel kept the user's choice of the Claude chat: it no longer counts (Claude Code always).
+    localStorage.setItem('bw.startWith', 'chat');
     const { mountPanel } = await import('/panel.js');
     mountPanel(document.getElementById('root'));
   };
@@ -502,7 +503,7 @@ const CHAT_TEXT = {
     // What each state shows (mockup 1–8).
     s1: 'Claude isn’t listening to this panel.', s2: 'Waiting for Claude…', listening: 'Listening', working: 'Claude is working…',
     queued: 'Waits until Claude is done with the first one', stopped: 'Claude stopped listening.', review: 'Review', use: 'Start with Claude',
-    withChat: 'Opens the Claude chat', withCode: 'Opens Claude Code', toCode: 'switch to Claude Code', toChat: 'switch to the Claude chat',
+    withCode: 'Opens Claude Code', toChat: 'switch to the Claude chat',
     hello: 'Hi. You have 3 workflows. The last run: VnExpress Xe: times (Done).', list: 'List workflows', runLast: 'Run VnExpress Xe: times', lastRun: 'See the last run', newWf: 'New workflow',
     chat: 'Chat', account: 'Account', send: 'Send', mention: 'Mention', runs: 'Runs', tabs: 'Open tabs', nothing: 'Nothing opened?',
   },
@@ -519,7 +520,7 @@ const CHAT_TEXT = {
     runLabel: 'VnExpress Xe: giờ đăng · hôm qua 7:58', also: 'Làm thêm một cái cho',
     s1: 'Claude chưa nghe panel này.', s2: 'Đang chờ Claude…', listening: 'Đang nghe', working: 'Claude đang làm…',
     queued: 'Sẽ đến Claude khi nó làm xong tin nhắn trước', stopped: 'Claude đã ngừng nghe.', review: 'Xem', use: 'Bắt đầu với Claude',
-    withChat: 'Mở bằng chat Claude', withCode: 'Mở bằng Claude Code', toCode: 'đổi sang Claude Code', toChat: 'đổi sang chat Claude',
+    withCode: 'Mở bằng Claude Code', toChat: 'đổi sang chat Claude',
     hello: 'Chào bạn. Bạn có 3 workflow. Lần chạy gần nhất: VnExpress Xe: giờ đăng (Xong).', list: 'Liệt kê workflow', runLast: 'Chạy VnExpress Xe: giờ đăng', lastRun: 'Xem lần chạy cuối', newWf: 'Tạo workflow mới',
     chat: 'Khung chat', account: 'Tài khoản', send: 'Gửi', mention: 'Nhắc đến', runs: 'Lần chạy', tabs: 'Tab đang mở', nothing: 'Không thấy gì mở ra?',
   },
@@ -601,25 +602,20 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         const btn = (name) => page.getByRole('button', { name, exact: true });
 
         // 1 · The panel opens into the chat: the greeting (workflows, the last run, suggestions), and with no Claude
-        // listening one button, Start with Claude (the Claude chat by default), instead of the composer.
+        // listening one button, Start with Claude (Claude Code: the Claude chat cannot reach this computer's tools),
+        // instead of the composer.
         await start(chatCfg(lang), theme);
         await sees(x.s1);
         assert.equal(await page.locator('.hd .title').innerText(), 'Browser Workflow');
         assert.ok((await page.locator('.greet > div').first().innerText()).startsWith(x.hello), 'the greeting');
         assert.deepEqual(await page.locator('.greet .sugg button').allInnerTexts(), [x.list, x.runLast, x.lastRun]);
         assert.equal(await page.locator('.ced').count(), 0, 'no composer while no Claude listens');
-        await sees(x.withChat);
+        await sees(x.withCode);
+        assert.equal(await btn(x.toChat).count(), 0, 'no switch to the Claude chat');
         assert.equal(await page.locator('.panel-top').count(), 0, 'no Home, no tabs');
         await shotChat(`chat-1-home-none-${tag}`);
 
-        // 2 · The small line switches to Claude Code, kept for next time; Start opens the app with the prompt in the
-        // panel's language, then the steps while Claude opens.
-        await btn(x.toCode).click();
-        await sees(x.withCode);
-        assert.equal(await page.evaluate(() => localStorage.getItem('bw.startWith')), 'code');
-        await btn(x.toChat).click();
-        assert.equal(await page.evaluate(() => localStorage.getItem('bw.startWith')), 'chat');
-        await btn(x.toCode).click();
+        // 2 · Start opens Claude Code with the prompt in the panel's language, then the steps while Claude opens.
         await btn(x.use).click();
         assert.deepEqual(await page.evaluate(() => window.__opened), [`claude://code/new?q=${encodeURIComponent(PROMPTS[lang])}`]);
         await sees(x.s2);
@@ -675,7 +671,7 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         assert.equal(await btn(x.send).isDisabled(), true, 'Send waits for text');
         await shotChat(`chat-5-chat-working-${tag}`);
 
-        // 6 · Claude stopped: the log stays, Start with Claude takes the composer's place (Claude Code, as kept).
+        // 6 · Claude stopped: the log stays, Start with Claude takes the composer's place (Claude Code).
         await page.evaluate((e) => window.__update({ state: 'idle', entries: e }), [
           { at: ago(3), from: 'you', text: x.run1 },
           { at: ago(2), from: 'claude', text: 'Done: 30 items, newest "VinFast giảm giá VF 3…".' },

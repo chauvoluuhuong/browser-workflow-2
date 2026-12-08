@@ -730,12 +730,12 @@ var Re = {
 	"chat.copied": "Copied",
 	"chat.openChat": "Open the chat",
 	"chat.waitingTitle": "Waiting for Claude…",
-	"chat.step1": "Claude opened with a message ready.",
+	"chat.step1": "Claude Code opened with a message ready.",
 	"chat.step2a": "Press ",
 	"chat.step2b": "Send",
 	"chat.step2c": " in Claude.",
 	"chat.step3": "This panel connects by itself.",
-	"chat.warnNote": "Claude may warn you before sending a prompt from a link: that’s normal. If Claude asks to allow Browser Workflow, choose Always allow.",
+	"chat.warnNote": "Claude may warn you before sending a prompt from a link: that’s normal. If Claude asks for a folder, any folder works. If it asks to allow Browser Workflow, choose Always allow.",
 	"chat.nothingOpened": "Nothing opened? Copy the prompt and paste it into Claude.",
 	"chat.openAgain": "Open Claude again",
 	"chat.liveListening": "Claude is listening",
@@ -775,12 +775,9 @@ var Re = {
 	"chat.cardRunOther": "“{name}”: {status}",
 	"chat.openView": "Open",
 	"chat.start": "Start with Claude",
-	"chat.startSub": "Claude isn’t listening to this panel. Press to open Claude and start (you press Send once in Claude).",
+	"chat.startSub": "Claude isn’t listening to this panel. Press to open Claude Code and start (you press Send once there).",
 	"chat.idleSub": "Claude stopped listening. Start again, or ask it in Claude to listen again.",
-	"chat.withChat": "Opens the Claude chat",
 	"chat.withCode": "Opens Claude Code",
-	"chat.switchCode": "switch to Claude Code",
-	"chat.switchChat": "switch to the Claude chat",
 	"chat.hello": "Hi.",
 	"chat.helloSome": "Hi. You have {n} {n|workflow|workflows}.",
 	"chat.helloNone": "Hi. You have no workflows yet.",
@@ -1132,12 +1129,12 @@ var Re = {
 		"chat.copied": "Đã sao chép",
 		"chat.openChat": "Mở cuộc trò chuyện",
 		"chat.waitingTitle": "Đang chờ Claude…",
-		"chat.step1": "Claude đã mở với một tin nhắn soạn sẵn.",
+		"chat.step1": "Claude Code đã mở với một tin nhắn soạn sẵn.",
 		"chat.step2a": "Bấm ",
 		"chat.step2b": "Gửi",
 		"chat.step2c": " trong Claude.",
 		"chat.step3": "Bảng này sẽ tự kết nối.",
-		"chat.warnNote": "Claude có thể cảnh báo trước khi gửi lời nhắn mở từ một liên kết: điều đó bình thường. Nếu Claude hỏi có cho phép Browser Workflow không, hãy chọn Luôn cho phép.",
+		"chat.warnNote": "Claude có thể cảnh báo trước khi gửi lời nhắn mở từ một liên kết: điều đó bình thường. Nếu Claude hỏi chọn thư mục, thư mục nào cũng được. Nếu nó hỏi có cho phép Browser Workflow không, hãy chọn Luôn cho phép.",
 		"chat.nothingOpened": "Không thấy gì mở ra? Sao chép lời nhắn rồi dán vào Claude.",
 		"chat.openAgain": "Mở lại Claude",
 		"chat.liveListening": "Claude đang nghe",
@@ -1177,12 +1174,9 @@ var Re = {
 		"chat.cardRunOther": "“{name}”: {status}",
 		"chat.openView": "Mở",
 		"chat.start": "Bắt đầu với Claude",
-		"chat.startSub": "Claude chưa nghe panel này. Bấm để mở Claude và bắt đầu (bạn bấm Gửi một lần trong Claude).",
+		"chat.startSub": "Claude chưa nghe panel này. Bấm để mở Claude Code và bắt đầu (bạn bấm Gửi một lần ở đó).",
 		"chat.idleSub": "Claude đã ngừng nghe. Bắt đầu lại, hoặc nhờ Claude nghe lại ngay trong Claude.",
-		"chat.withChat": "Mở bằng chat Claude",
 		"chat.withCode": "Mở bằng Claude Code",
-		"chat.switchCode": "đổi sang Claude Code",
-		"chat.switchChat": "đổi sang chat Claude",
 		"chat.hello": "Chào bạn.",
 		"chat.helloSome": "Chào bạn. Bạn có {n} workflow.",
 		"chat.helloNone": "Chào bạn. Bạn chưa có workflow nào.",
@@ -6319,27 +6313,15 @@ var Aa = (e) => e.surface === "panel" && typeof e.chatState == "function" ? e : 
 	openedAt: 0,
 	local: [],
 	subs: /* @__PURE__ */ new Set()
-}, Pa = () => Na.subs.forEach((e) => e()), Fa = "bw.startWith";
-function Ia() {
-	try {
-		return localStorage.getItem(Fa) === "code" ? "code" : "chat";
-	} catch {
-		return "chat";
-	}
-}
-function La(e) {
-	try {
-		localStorage.setItem(Fa, e);
-	} catch {}
-}
-function Ra(e, t) {
+}, Pa = () => Na.subs.forEach((e) => e()), Fa = "code";
+function Ia(e, t) {
 	return `claude://${e === "chat" ? "claude.ai" : "code"}/new?q=${encodeURIComponent(t)}`;
 }
-function za(e) {
+function La(e) {
 	let t = document.createElement("a");
 	t.href = e, t.rel = "noopener", document.body.appendChild(t), t.click(), t.remove();
 }
-function Ba(e) {
+function Ra(e) {
 	let { t } = L(), n = Aa(e.bridge), [r, i] = P({}), [, a] = P(0);
 	F(() => {
 		let e = () => a((e) => e + 1);
@@ -6394,7 +6376,7 @@ function Ba(e) {
 		nothingOpened: c && l - Na.openedAt >= 1e4,
 		canSend: s || !d,
 		open(e) {
-			Na.openedAt = Date.now(), u(Na.openedAt), za(Ra(e, t("chat.prompt"))), Pa();
+			Na.openedAt = Date.now(), u(Na.openedAt), La(Ia(e, t("chat.prompt"))), Pa();
 		},
 		copy: () => Ca(t("chat.prompt")),
 		async send(e, r, i = []) {
@@ -6418,10 +6400,10 @@ function Ba(e) {
 		}
 	};
 }
-function Va({ kind: e, pulse: t }) {
+function za({ kind: e, pulse: t }) {
 	return /* @__PURE__ */ R("span", { class: `dot${e ? ` ${e}` : ""}${t ? " pulse" : ""}` });
 }
-function Ha({ chat: e, button: t }) {
+function Ba({ chat: e, button: t }) {
 	let { t: n } = L(), [r, i] = P(!1), a = n(r ? "chat.copied" : "chat.copyPrompt"), o = async () => {
 		await e.copy(), i(!0), setTimeout(() => i(!1), 2e3);
 	};
@@ -6435,16 +6417,16 @@ function Ha({ chat: e, button: t }) {
 		children: a
 	});
 }
-var Ua = () => V.sparkle();
-function Wa({ chat: e }) {
-	let { t } = L(), [n, r] = P(Ia), i = n === "chat" ? "code" : "chat";
+var Va = () => V.sparkle();
+function Ha({ chat: e }) {
+	let { t } = L(), n = Fa;
 	return e.state === "opening" ? /* @__PURE__ */ R("div", {
 		class: "start",
 		role: "status",
 		children: [
 			/* @__PURE__ */ R("div", {
 				class: "strip-top",
-				children: [/* @__PURE__ */ R(Va, {
+				children: [/* @__PURE__ */ R(za, {
 					kind: "run",
 					pulse: !0
 				}), /* @__PURE__ */ R("span", {
@@ -6478,7 +6460,7 @@ function Wa({ chat: e }) {
 					class: "link",
 					onClick: () => e.open(n),
 					children: t("chat.openAgain")
-				}), /* @__PURE__ */ R(Ha, { chat: e })]
+				}), /* @__PURE__ */ R(Ba, { chat: e })]
 			})
 		]
 	}) : /* @__PURE__ */ R("div", {
@@ -6491,28 +6473,20 @@ function Wa({ chat: e }) {
 			/* @__PURE__ */ R("button", {
 				class: "btn primary block",
 				onClick: () => e.open(n),
-				children: [Ua(), t("chat.start")]
+				children: [Va(), t("chat.start")]
 			}),
 			/* @__PURE__ */ R("div", {
 				class: "strip-sub",
 				children: [
-					t(n === "chat" ? "chat.withChat" : "chat.withCode"),
+					t("chat.withCode"),
 					" · ",
-					/* @__PURE__ */ R("button", {
-						class: "link",
-						onClick: () => {
-							La(i), r(i);
-						},
-						children: t(i === "code" ? "chat.switchCode" : "chat.switchChat")
-					}),
-					" · ",
-					/* @__PURE__ */ R(Ha, { chat: e })
+					/* @__PURE__ */ R(Ba, { chat: e })
 				]
 			})
 		]
 	});
 }
-var Ga = 5242880, Ka = {
+var Ua = 5242880, Wa = {
 	pdf: "application/pdf",
 	png: "image/png",
 	jpg: "image/jpeg",
@@ -6523,32 +6497,32 @@ var Ga = 5242880, Ka = {
 	csv: "text/csv",
 	txt: "text/plain",
 	md: "text/markdown"
-}, qa = (e) => (/\.([a-z0-9]{1,5})$/i.exec(e)?.[1] ?? "").toLowerCase();
-function Ja(e, t) {
-	return Object.values(Ka).includes(t) ? t : Ka[qa(e)];
+}, Ga = (e) => (/\.([a-z0-9]{1,5})$/i.exec(e)?.[1] ?? "").toLowerCase();
+function Ka(e, t) {
+	return Object.values(Wa).includes(t) ? t : Wa[Ga(e)];
 }
-var Ya = Object.keys(Ka).map((e) => `.${e}`).join(",");
-function Xa(e) {
+var qa = Object.keys(Wa).map((e) => `.${e}`).join(",");
+function Ja(e) {
 	return e < 1024 ? `${e} B` : e < 1048576 ? `${Math.round(e / 1024)} KB` : `${(e / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
 }
-function Za(e) {
+function Ya(e) {
 	return e.type === "application/pdf" ? {
 		label: "PDF",
 		cls: "pdf"
 	} : e.type.startsWith("image/") ? {
-		label: (qa(e.name) || "img").toUpperCase().slice(0, 4),
+		label: (Ga(e.name) || "img").toUpperCase().slice(0, 4),
 		cls: "img"
 	} : e.type === "application/json" ? {
 		label: "{ }",
 		cls: "json"
 	} : {
-		label: (qa(e.name) || "txt").toUpperCase().slice(0, 4),
+		label: (Ga(e.name) || "txt").toUpperCase().slice(0, 4),
 		cls: "text"
 	};
 }
-var Qa = () => (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
-function $a({ a: e, sub: t, bad: n, onRemove: r }) {
-	let { t: i } = L(), a = Za(e);
+var Xa = () => (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+function Za({ a: e, sub: t, bad: n, onRemove: r }) {
+	let { t: i } = L(), a = Ya(e);
 	return /* @__PURE__ */ R("span", {
 		class: `att${n ? " bad" : ""}`,
 		title: e.name,
@@ -6565,7 +6539,7 @@ function $a({ a: e, sub: t, bad: n, onRemove: r }) {
 					children: e.name
 				}), /* @__PURE__ */ R("span", {
 					class: "att-sub",
-					children: t ?? Xa(e.size)
+					children: t ?? Ja(e.size)
 				})]
 			}),
 			r && /* @__PURE__ */ R("button", {
@@ -6577,19 +6551,19 @@ function $a({ a: e, sub: t, bad: n, onRemove: r }) {
 		]
 	});
 }
-async function eo(e) {
-	if ((qa(e.name) === "json" || e.type === "application/json") && !(e.size > Ga)) try {
+async function Qa(e) {
+	if ((Ga(e.name) === "json" || e.type === "application/json") && !(e.size > Ua)) try {
 		let t = await e.text(), n = JSON.parse(t);
 		return n && typeof n == "object" && Array.isArray(n.steps) ? t : void 0;
 	} catch {
 		return;
 	}
 }
-var to = "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z";
-function no(e) {
-	return e.type === "workflow" ? ["M3 3h4v4H3zM9 9h4v4H9zM7 5h3.5a1.5 1.5 0 0 1 1.5 1.5V9"] : e.type === "tab" ? ["M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3zM2 6h12"] : e.status === "failure" ? [to, "M8 5v3.5M8 10.8v.1"] : [to, "M6.8 5.8 10 8l-3.2 2.2z"];
+var $a = "M8 2.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z";
+function eo(e) {
+	return e.type === "workflow" ? ["M3 3h4v4H3zM9 9h4v4H9zM7 5h3.5a1.5 1.5 0 0 1 1.5 1.5V9"] : e.type === "tab" ? ["M3.5 3h9A1.5 1.5 0 0 1 14 4.5v7a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7A1.5 1.5 0 0 1 3.5 3zM2 6h12"] : e.status === "failure" ? [$a, "M8 5v3.5M8 10.8v.1"] : [$a, "M6.8 5.8 10 8l-3.2 2.2z"];
 }
-function ro({ m: e }) {
+function to({ m: e }) {
 	return /* @__PURE__ */ R("svg", {
 		width: "14",
 		height: "14",
@@ -6601,10 +6575,10 @@ function ro({ m: e }) {
 		"stroke-linejoin": "round",
 		"aria-hidden": "true",
 		class: e.type === "run" && e.status === "failure" ? "is-bad" : void 0,
-		children: no(e).map((e) => /* @__PURE__ */ R("path", { d: e }))
+		children: eo(e).map((e) => /* @__PURE__ */ R("path", { d: e }))
 	});
 }
-function io(e) {
+function no(e) {
 	let t = "http://www.w3.org/2000/svg", n = document.createElementNS(t, "svg");
 	for (let [e, t] of Object.entries({
 		width: "12",
@@ -6617,30 +6591,30 @@ function io(e) {
 		"stroke-linejoin": "round",
 		"aria-hidden": "true"
 	})) n.setAttribute(e, t);
-	for (let r of no(e)) {
+	for (let r of eo(e)) {
 		let e = document.createElementNS(t, "path");
 		e.setAttribute("d", r), n.appendChild(e);
 	}
 	return n;
 }
-function ao({ m: e }) {
+function ro({ m: e }) {
 	return /* @__PURE__ */ R("span", {
 		class: "mchip",
 		title: e.url ?? e.name,
-		children: [/* @__PURE__ */ R(ro, { m: e }), e.name]
+		children: [/* @__PURE__ */ R(to, { m: e }), e.name]
 	});
 }
-function oo(e, t = []) {
+function io(e, t = []) {
 	let n = [], r = /* @__PURE__ */ new Set(), i = 0, a = "";
 	for (let o = 0; o < e.length;) {
 		let s = -1;
-		e[o] === "＠" && (s = i < t.length && e.startsWith("＠" + t[i].name, o) ? i : t.findIndex((t, n) => !r.has(n) && e.startsWith("＠" + t.name, o))), s >= 0 ? (a && n.push(a), a = "", n.push(/* @__PURE__ */ R(ao, { m: t[s] })), r.add(s), s === i && (i += 1), o += 1 + t[s].name.length) : (a += e[o], o += 1);
+		e[o] === "＠" && (s = i < t.length && e.startsWith("＠" + t[i].name, o) ? i : t.findIndex((t, n) => !r.has(n) && e.startsWith("＠" + t.name, o))), s >= 0 ? (a && n.push(a), a = "", n.push(/* @__PURE__ */ R(ro, { m: t[s] })), r.add(s), s === i && (i += 1), o += 1 + t[s].name.length) : (a += e[o], o += 1);
 	}
 	return a && n.push(a), t.forEach((e, t) => {
-		r.has(t) || n.push(" ", /* @__PURE__ */ R(ao, { m: e }));
+		r.has(t) || n.push(" ", /* @__PURE__ */ R(ro, { m: e }));
 	}), n;
 }
-var so = (e) => e && [
+var ao = (e) => e && [
 	"running",
 	"waiting_manual",
 	"waiting_agent",
@@ -6648,23 +6622,23 @@ var so = (e) => e && [
 	"failure",
 	"stopped"
 ].includes(e) ? `status.${e}` : void 0;
-function co(e, t) {
+function oo(e, t) {
 	if (e.type === "tab") return e.url?.replace(/^https?:\/\//, "");
 	if (e.type === "run") {
-		let n = so(e.status);
+		let n = ao(e.status);
 		return n ? t(n) : e.status;
 	}
 }
-var lo = 5;
-function uo(e, t) {
-	let n = t.toLowerCase(), r = (e = []) => e.filter((e) => !n || `${e.name} ${e.url ?? ""}`.toLowerCase().includes(n)).slice(0, lo);
+var so = 5;
+function co(e, t) {
+	let n = t.toLowerCase(), r = (e = []) => e.filter((e) => !n || `${e.name} ${e.url ?? ""}`.toLowerCase().includes(n)).slice(0, so);
 	return {
 		workflows: r(e?.workflows),
 		runs: r(e?.runs),
 		tabs: r(e?.tabs)
 	};
 }
-function fo(e) {
+function lo(e) {
 	let t = getSelection();
 	if (!e || !t || !t.rangeCount || !t.isCollapsed) return null;
 	let n = t.anchorNode;
@@ -6677,8 +6651,8 @@ function fo(e) {
 		query: i[1]
 	} : null;
 }
-function po({ enabled: e, chat: t, adder: n }) {
-	let { t: r } = L(), i = I(null), a = I(null), [o, s] = P([]), [c, l] = P(), u = e && !!t.bridge?.attach, d = I(/* @__PURE__ */ new Map()), f = I(0), [p, m] = P(!0), [h, g] = P(!1), [_, v] = P(null), y = I(null), b = I(0), x = ke(() => uo(_?.cands, _?.query ?? ""), [_]), S = [
+function uo({ enabled: e, chat: t, adder: n }) {
+	let { t: r } = L(), i = I(null), a = I(null), [o, s] = P([]), [c, l] = P(), u = e && !!t.bridge?.attach, d = I(/* @__PURE__ */ new Map()), f = I(0), [p, m] = P(!0), [h, g] = P(!1), [_, v] = P(null), y = I(null), b = I(0), x = ke(() => co(_?.cands, _?.query ?? ""), [_]), S = [
 		...x.workflows,
 		...x.runs,
 		...x.tabs
@@ -6719,7 +6693,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 		});
 	}, T = () => {
 		m(!ee().text && !i.current?.querySelector("[data-k]"));
-		let e = fo(i.current), t = y.current;
+		let e = lo(i.current), t = y.current;
 		e || (y.current = null), e && !(t && t.node === e.node && t.start === e.start) ? w(e.query) : v(null);
 	}, E = (e) => {
 		let t = i.current;
@@ -6727,8 +6701,8 @@ function po({ enabled: e, chat: t, adder: n }) {
 		let n = String(++f.current);
 		d.current.set(n, e);
 		let r = document.createElement("span");
-		r.className = "mchip", r.contentEditable = "false", r.dataset.k = n, r.title = e.url ?? e.name, r.append(io(e), document.createTextNode(e.name));
-		let a = document.createTextNode("\xA0"), o = fo(t);
+		r.className = "mchip", r.contentEditable = "false", r.dataset.k = n, r.title = e.url ?? e.name, r.append(no(e), document.createTextNode(e.name));
+		let a = document.createTextNode("\xA0"), o = lo(t);
 		if (o) {
 			let e = o.node.splitText(o.start);
 			e.textContent = (e.textContent ?? "").slice(o.end - o.start), e.before(r, a);
@@ -6751,7 +6725,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 		if (l(void 0), !u) return l(r(e ? "chat.filesOld" : "chat.phOff"));
 		let i = 5 - o.filter((e) => e.state !== "bad").length;
 		for (let e of n) {
-			let n = await eo(e);
+			let n = await Qa(e);
 			if (n) {
 				await t.show("import_workflow", {
 					json: n,
@@ -6759,7 +6733,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 				});
 				continue;
 			}
-			let a = Ja(e.name, e.type);
+			let a = Ka(e.name, e.type);
 			if (!a) {
 				l(r("chat.fileType", { name: e.name }));
 				continue;
@@ -6774,7 +6748,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 			}
 			--i;
 			let o = {
-				id: Qa(),
+				id: Xa(),
 				name: e.name,
 				type: a,
 				size: e.size
@@ -6825,7 +6799,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 				}
 				if (e.key === "Escape") {
 					e.preventDefault();
-					let t = fo(i.current);
+					let t = lo(i.current);
 					y.current = t ? {
 						node: t.node,
 						start: t.start
@@ -6847,14 +6821,14 @@ function po({ enabled: e, chat: t, adder: n }) {
 		onMouseDown: (t) => {
 			t.preventDefault(), E(e);
 		},
-		children: [/* @__PURE__ */ R(ro, { m: e }), /* @__PURE__ */ R("div", {
+		children: [/* @__PURE__ */ R(to, { m: e }), /* @__PURE__ */ R("div", {
 			class: "row-main",
 			children: [/* @__PURE__ */ R("div", {
 				class: "row-title",
 				children: e.name
-			}), co(e, r) && /* @__PURE__ */ R("div", {
+			}), oo(e, r) && /* @__PURE__ */ R("div", {
 				class: "row-sub",
-				children: co(e, r)
+				children: oo(e, r)
 			})]
 		})]
 	}))] }), se = t.bridge?.claudeReadsFiles?.();
@@ -6863,7 +6837,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 		children: [
 			o.length > 0 && /* @__PURE__ */ R("div", {
 				class: "atts",
-				children: o.map((e) => /* @__PURE__ */ R($a, {
+				children: o.map((e) => /* @__PURE__ */ R(Za, {
 					a: e.ref,
 					bad: e.state === "bad",
 					sub: e.state === "up" ? r("chat.fileUp") : e.state === "bad" ? e.error : void 0,
@@ -6908,7 +6882,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 						ref: a,
 						type: "file",
 						multiple: !0,
-						accept: Ya,
+						accept: qa,
 						class: "sr",
 						tabIndex: -1,
 						onChange: (e) => {
@@ -6954,7 +6928,7 @@ function po({ enabled: e, chat: t, adder: n }) {
 		]
 	});
 }
-function mo(e, t) {
+function fo(e, t) {
 	let n = e.name ?? "";
 	if (e.kind === "proposal") return e.state === "saved" ? {
 		text: t("chat.cardSaved", { name: n }),
@@ -6976,14 +6950,14 @@ function mo(e, t) {
 			dot: "bad"
 		};
 		if (e.status === "stopped") return { text: t("chat.cardRunStopped", { name: n }) };
-		let r = so(e.status);
+		let r = ao(e.status);
 		return { text: t("chat.cardRunOther", {
 			name: n,
 			status: r ? t(r) : e.status
 		}) };
 	}
 }
-function ho({ e }) {
+function po({ e }) {
 	let t = z(), { t: n } = L(), r = e.card;
 	if (r.kind === "proposal" && r.pendingId && (!r.state || r.state === "pending")) return /* @__PURE__ */ R("div", {
 		class: "card-mini",
@@ -7009,22 +6983,22 @@ function ho({ e }) {
 			})
 		]
 	});
-	let i = mo(r, n) ?? { text: e.text }, a = r.runId;
+	let i = fo(r, n) ?? { text: e.text }, a = r.runId;
 	return a ? /* @__PURE__ */ R("button", {
 		class: "ev ev-link",
 		onClick: () => t.open("show_run", { runId: a }, "push"),
-		children: [/* @__PURE__ */ R(Va, { kind: i.dot }), i.text]
+		children: [/* @__PURE__ */ R(za, { kind: i.dot }), i.text]
 	}) : /* @__PURE__ */ R("div", {
 		class: "ev",
-		children: [/* @__PURE__ */ R(Va, { kind: i.dot }), i.text]
+		children: [/* @__PURE__ */ R(za, { kind: i.dot }), i.text]
 	});
 }
-var go = (e) => /^(show|list)_/.test(e);
-function _o({ v: e }) {
+var mo = (e) => /^(show|list)_/.test(e);
+function ho({ v: e }) {
 	let t = z(), { t: n } = L(), r = e.payload && "view" in e.payload ? e.payload : void 0;
-	return !r && !go(e.tool) ? null : /* @__PURE__ */ R("div", {
+	return !r && !mo(e.tool) ? null : /* @__PURE__ */ R("div", {
 		class: "view-card",
-		children: [/* @__PURE__ */ R(Ao, {
+		children: [/* @__PURE__ */ R(Oo, {
 			bridge: t.bridge,
 			initial: r,
 			start: r ? void 0 : {
@@ -7041,7 +7015,7 @@ function _o({ v: e }) {
 		})]
 	});
 }
-function vo({ chat: e }) {
+function go({ chat: e }) {
 	let { t } = L(), n = I(null), r = e.entries, i = r.reduce((e, t, n) => t.from === "claude" ? n : e, -1), a = e.state === "working" ? r.findIndex((e, t) => t > i && e.from === "you") : -1, o = a < 0 ? -1 : r.reduce((e, t, n) => t.from === "you" ? n : e, -1), [s, c] = P(Date.now());
 	F(() => {
 		if (a < 0) return;
@@ -7055,15 +7029,15 @@ function vo({ chat: e }) {
 	}, [r.length, e.state]);
 	let u = [];
 	return r.forEach((e, n) => {
-		e.view?.tool ? u.push(/* @__PURE__ */ R(_o, { v: e.view }, `view-${e.at}-${e.view.tool}-${JSON.stringify(e.view.args ?? {})}`)) : e.from === "event" || e.card ? u.push(e.card ? /* @__PURE__ */ R(ho, { e }) : /* @__PURE__ */ R("div", {
+		e.view?.tool ? u.push(/* @__PURE__ */ R(ho, { v: e.view }, `view-${e.at}-${e.view.tool}-${JSON.stringify(e.view.args ?? {})}`)) : e.from === "event" || e.card ? u.push(e.card ? /* @__PURE__ */ R(po, { e }) : /* @__PURE__ */ R("div", {
 			class: `ev${e.warn ? " warn" : ""}`,
-			children: [e.warn ? V.alert() : /* @__PURE__ */ R(Va, {}), e.text]
+			children: [e.warn ? V.alert() : /* @__PURE__ */ R(za, {}), e.text]
 		})) : e.from === "you" ? u.push(/* @__PURE__ */ R("div", {
 			class: "msg me",
 			children: [e.attachments?.length ? /* @__PURE__ */ R("div", {
 				class: "atts",
-				children: e.attachments.map((e) => /* @__PURE__ */ R($a, { a: e }))
-			}) : null, e.text && oo(e.text, e.mentions)]
+				children: e.attachments.map((e) => /* @__PURE__ */ R(Za, { a: e }))
+			}) : null, e.text && io(e.text, e.mentions)]
 		})) : u.push(/* @__PURE__ */ R("div", {
 			class: "msg claude",
 			children: /* @__PURE__ */ R(ka, { text: e.text })
@@ -7080,16 +7054,16 @@ function vo({ chat: e }) {
 			}), t("chat.working", { s: Number.isFinite(l) ? Math.max(0, Math.round((s - l) / 1e3)) : 0 })]
 		})), n === o && o > a && u.push(/* @__PURE__ */ R("div", {
 			class: "ev",
-			children: [/* @__PURE__ */ R(Va, {}), t("chat.queued")]
+			children: [/* @__PURE__ */ R(za, {}), t("chat.queued")]
 		}));
 	}), /* @__PURE__ */ R("div", {
 		class: "log",
 		ref: n,
 		"aria-live": "polite",
-		children: [/* @__PURE__ */ R(yo, { chat: e }), u]
+		children: [/* @__PURE__ */ R(_o, { chat: e }), u]
 	});
 }
-function yo({ chat: e }) {
+function _o({ chat: e }) {
 	let t = z(), { t: n } = L(), [r, i] = P();
 	F(() => {
 		let e = !1;
@@ -7100,7 +7074,7 @@ function yo({ chat: e }) {
 		};
 	}, []);
 	let a = r?.filter((e) => e.lastRun).sort((e, t) => String(t.lastRun.at).localeCompare(String(e.lastRun.at)))[0], o = (e) => {
-		let t = so(e);
+		let t = ao(e);
 		return t ? n(t) : e ?? "";
 	}, s = I(!1), c = (e) => async () => {
 		if (!s.current) {
@@ -7152,8 +7126,8 @@ function yo({ chat: e }) {
 		})]
 	});
 }
-function bo() {
-	let e = z(), { t } = L(), n = Ba(e), r = I(null), i = I(), [a, o] = P(!1), s = I(0), c = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files"), l = {
+function vo() {
+	let e = z(), { t } = L(), n = Ra(e), r = I(null), i = I(), [a, o] = P(!1), s = I(0), c = (e) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files"), l = {
 		onDragEnter: (e) => {
 			c(e) && (e.preventDefault(), s.current += 1, o(!0));
 		},
@@ -7182,19 +7156,19 @@ function bo() {
 	}, []), !n.bridge) return null;
 	let u = n.state, d = u === "listening" ? /* @__PURE__ */ R("span", {
 		class: "pill ok",
-		children: [/* @__PURE__ */ R(Va, { kind: "ok" }), t("chat.pillListening")]
+		children: [/* @__PURE__ */ R(za, { kind: "ok" }), t("chat.pillListening")]
 	}) : u === "working" ? /* @__PURE__ */ R("span", {
 		class: "pill run",
-		children: [/* @__PURE__ */ R(Va, {
+		children: [/* @__PURE__ */ R(za, {
 			kind: "run",
 			pulse: !0
 		}), t("chat.pillWorking")]
 	}) : u === "connected" ? /* @__PURE__ */ R("span", {
 		class: "pill ok",
-		children: [/* @__PURE__ */ R(Va, { kind: "ok" }), t("chat.pillConnected")]
+		children: [/* @__PURE__ */ R(za, { kind: "ok" }), t("chat.pillConnected")]
 	}) : n.known ? /* @__PURE__ */ R("span", {
 		class: "pill muted",
-		children: [/* @__PURE__ */ R(Va, {}), t("chat.pillOff")]
+		children: [/* @__PURE__ */ R(za, {}), t("chat.pillOff")]
 	}) : null;
 	return /* @__PURE__ */ R("div", {
 		class: "w chat",
@@ -7222,8 +7196,8 @@ function bo() {
 					})
 				]
 			}),
-			/* @__PURE__ */ R(vo, { chat: n }),
-			n.known && !n.canSend ? /* @__PURE__ */ R(Wa, { chat: n }) : /* @__PURE__ */ R(po, {
+			/* @__PURE__ */ R(go, { chat: n }),
+			n.known && !n.canSend ? /* @__PURE__ */ R(Ha, { chat: n }) : /* @__PURE__ */ R(uo, {
 				enabled: n.canSend,
 				chat: n,
 				adder: i
@@ -7237,7 +7211,7 @@ function bo() {
 	});
 }
 // ui/widget.tsx
-function xo({ arg: e, retry: t }) {
+function yo({ arg: e, retry: t }) {
 	let n = z(), { t: r } = L(), [i, a] = P(!1);
 	return /* @__PURE__ */ R("div", {
 		class: "w",
@@ -7261,7 +7235,7 @@ function xo({ arg: e, retry: t }) {
 		]
 	});
 }
-var So = [
+var bo = [
 	"limit_steps",
 	"limit_runs_day",
 	"limit_runs_year",
@@ -7269,9 +7243,9 @@ var So = [
 	"limit_steps_year",
 	"limit_workflows"
 ];
-function Co(e) {
+function xo(e) {
 	let { message: t, code: n, arg: r } = e, i = z(), { t: a } = L();
-	return n === "account_needed" ? /* @__PURE__ */ R(xo, { ...e }) : n === "not_running" ? /* @__PURE__ */ R("div", {
+	return n === "account_needed" ? /* @__PURE__ */ R(yo, { ...e }) : n === "not_running" ? /* @__PURE__ */ R("div", {
 		class: "w",
 		children: /* @__PURE__ */ R(Ut, { link: e.link })
 	}) : /* @__PURE__ */ R("div", {
@@ -7279,7 +7253,7 @@ function Co(e) {
 		children: [/* @__PURE__ */ R(U, {
 			kind: "bad",
 			children: n ? a(`error.${n}`, { arg: r }) : t
-		}), n && So.includes(n) && /* @__PURE__ */ R("button", {
+		}), n && bo.includes(n) && /* @__PURE__ */ R("button", {
 			class: "link",
 			style: "align-self:flex-start",
 			onClick: () => i.open("show_account", {}, "push"),
@@ -7287,8 +7261,8 @@ function Co(e) {
 		})]
 	});
 }
-function wo({ p: e }) {
-	if (Ma(e)) return /* @__PURE__ */ R(bo, {});
+function So({ p: e }) {
+	if (Ma(e)) return /* @__PURE__ */ R(vo, {});
 	switch (e.view) {
 		case "setup": return /* @__PURE__ */ R(Wt, { ...e });
 		case "library": return /* @__PURE__ */ R(rt, { ...e });
@@ -7307,15 +7281,15 @@ function wo({ p: e }) {
 		case "data": return /* @__PURE__ */ R(Mt, { ...e });
 		case "history": return /* @__PURE__ */ R(Pt, { ...e });
 		case "account": return /* @__PURE__ */ R(It, { ...e });
-		case "error": return /* @__PURE__ */ R(Co, { ...e });
+		case "error": return /* @__PURE__ */ R(xo, { ...e });
 		default: return null;
 	}
 }
-var To = 45e3, Eo = 3e3;
-function Do(e) {
+var Co = 45e3, wo = 3e3;
+function To(e) {
 	if (e && (e.view === "draft" || e.view === "change" || e.view === "import")) return e.pendingId;
 }
-function Oo({ onShow: e }) {
+function Eo({ onShow: e }) {
 	let { t } = L();
 	return /* @__PURE__ */ R("div", {
 		class: "w shown-line",
@@ -7345,7 +7319,7 @@ function Oo({ onShow: e }) {
 		})]
 	});
 }
-function ko(e, t) {
+function Do(e, t) {
 	let n = (n) => {
 		let r = e.currentView?.();
 		e.setCurrent?.(t());
@@ -7362,8 +7336,8 @@ function ko(e, t) {
 		return typeof r == "function" ? r.bind(e) : r;
 	} });
 }
-function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
-	let a = e.surface === "panel" && !i, o = I(), s = ke(() => a ? ko(e, () => o.current) : e, [e, a]), c = r ?? i, l = I(+!!c), [u, d] = P(c ? [{
+function Oo({ bridge: e, start: t, top: n, initial: r, root: i }) {
+	let a = e.surface === "panel" && !i, o = I(), s = ke(() => a ? Do(e, () => o.current) : e, [e, a]), c = r ?? i, l = I(+!!c), [u, d] = P(c ? [{
 		key: 0,
 		p: c
 	}] : []), [f, p] = P(!1), [m, h] = P(), [g, _] = P(r?.lang ?? "auto"), [v, y] = P(0), b = I(0);
@@ -7386,7 +7360,7 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 			t && (t = !1, y((e) => Math.max(0, e - 1)));
 		};
 		y((e) => e + 1);
-		let r = setTimeout(n, To);
+		let r = setTimeout(n, Co);
 		try {
 			return await e();
 		} finally {
@@ -7449,7 +7423,7 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 			e.payload?.lang && _(e.payload.lang);
 		}, () => {}) : ee.open(t.tool, t.args ?? {}, "replace"));
 	}, []);
-	let T = Do(w?.p), E = w?.key;
+	let T = To(w?.p), E = w?.key;
 	F(() => {
 		if (!T) return;
 		let e = !1, t = !1, n = async () => {
@@ -7457,7 +7431,7 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 				t = !0;
 				try {
 					let t = await s.call("ui_proposal", { pendingId: T });
-					if (e || b.current > 0 || !t.payload || !("view" in t.payload) || Do(t.payload) === T) return;
+					if (e || b.current > 0 || !t.payload || !("view" in t.payload) || To(t.payload) === T) return;
 					let n = {
 						key: l.current++,
 						p: t.payload
@@ -7467,7 +7441,7 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 					t = !1;
 				}
 			}
-		}, r = setInterval(n, Eo), i = () => {
+		}, r = setInterval(n, wo), i = () => {
 			document.visibilityState === "visible" && n();
 		};
 		document.addEventListener("visibilitychange", i);
@@ -7511,9 +7485,9 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 							children: m
 						})
 					}),
-					f && w ? /* @__PURE__ */ R(Oo, { onShow: () => p(!1) }) : w ? u.map((e, t) => /* @__PURE__ */ R("div", {
+					f && w ? /* @__PURE__ */ R(Eo, { onShow: () => p(!1) }) : w ? u.map((e, t) => /* @__PURE__ */ R("div", {
 						hidden: t !== u.length - 1,
-						children: /* @__PURE__ */ R(wo, { p: e.p })
+						children: /* @__PURE__ */ R(So, { p: e.p })
 					}, e.key)) : /* @__PURE__ */ R("div", {
 						class: "w",
 						"aria-busy": "true",
@@ -7533,23 +7507,23 @@ function Ao({ bridge: e, start: t, top: n, initial: r, root: i }) {
 	});
 }
 // ui/panel.tsx
-var jo = 524288;
-function Mo(e) {
+var ko = 524288;
+function Ao(e) {
 	let t = "";
 	for (let n = 0; n < e.length; n += 32768) t += String.fromCharCode(...e.subarray(n, n + 32768));
 	return btoa(t);
 }
-function No(e) {
+function jo(e) {
 	if (!e) return {};
 	let t = e, n = t.run ?? t.step;
 	return {
 		view: e.view,
 		workflowId: t.workflowId ?? t.workflow?.id ?? n?.workflowId,
 		runId: t.runId ?? n?.runId,
-		pendingId: Do(e)
+		pendingId: To(e)
 	};
 }
-var Po = class {
+var Mo = class {
 	runtime;
 	tabs;
 	storage;
@@ -7580,7 +7554,7 @@ var Po = class {
 		let n = {
 			kind: "ask_claude",
 			text: e,
-			...No(this.current),
+			...jo(this.current),
 			...t ? { context: t } : {}
 		};
 		return {
@@ -7593,7 +7567,7 @@ var Po = class {
 	}
 	async updateContext(e) {
 		this.context = e;
-		let t = No(this.current);
+		let t = jo(this.current);
 		clearTimeout(this.contextTimer), this.contextTimer = setTimeout(() => {
 			if (this.context === void 0) return;
 			let e = {
@@ -7646,12 +7620,12 @@ var Po = class {
 		return this.files;
 	}
 	async attach(e, t) {
-		for (let n = 0;; n += jo) {
-			let r = t.subarray(n, n + jo), i = n + jo >= t.length, a = await this.ask({
+		for (let n = 0;; n += ko) {
+			let r = t.subarray(n, n + ko), i = n + ko >= t.length, a = await this.ask({
 				bw: "chat.attach",
 				...e,
 				offset: n,
-				data: Mo(r),
+				data: Ao(r),
 				last: i
 			});
 			if (!a) return "Browser Workflow did not take the file: reload the side panel and try again.";
@@ -7727,7 +7701,7 @@ var Po = class {
 		this.current = e;
 	}
 };
-function Fo({ nav: e, current: t }) {
+function No({ nav: e, current: t }) {
 	let { t: n } = L(), [r, i] = P([]);
 	F(() => {
 		let t = !1, n = async () => {
@@ -7742,7 +7716,7 @@ function Fo({ nav: e, current: t }) {
 			t = !0, r?.(), clearInterval(a);
 		};
 	}, [e.bridge]);
-	let a = Ma(t), o = Do(t), s = r.filter((e) => e.pendingId !== o);
+	let a = Ma(t), o = To(t), s = r.filter((e) => e.pendingId !== o);
 	return a && !s.length ? null : /* @__PURE__ */ R("div", {
 		class: "w panel-top",
 		style: "padding-bottom:0",
@@ -7782,15 +7756,15 @@ function Fo({ nav: e, current: t }) {
 		})]
 	});
 }
-function Io(e, t = new Po()) {
-	he(/* @__PURE__ */ R(Ao, {
+function Po(e, t = new Mo()) {
+	he(/* @__PURE__ */ R(Oo, {
 		bridge: t,
 		root: ja,
 		start: { tool: "list_workflows" },
-		top: (e, t) => /* @__PURE__ */ R(Fo, {
+		top: (e, t) => /* @__PURE__ */ R(No, {
 			nav: e,
 			current: t
 		})
 	}), e);
 }
-export { jo as ATTACH_PIECE, Po as PanelBridge, Io as mountPanel };
+export { ko as ATTACH_PIECE, Mo as PanelBridge, Po as mountPanel };
