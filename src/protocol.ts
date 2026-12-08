@@ -151,6 +151,71 @@ export interface WakeFields {
   canChange: boolean;
   /** When the run stops waiting and fails by itself (epoch ms). */
   untilMs?: number;
+  /**
+   * A run-time ask Claude gave in `resume_run.ask` was answered: the user's answer (field name → value), and the
+   * ask's title. Claude goes on with `resume_run` (a final answer, or another ask).
+   */
+  userAnswer?: Record<string, unknown>;
+  askTitle?: string;
+}
+
+/**
+ * One field of an Ask step's form (`AskSpec.fields`), drawn by the side panel and the widget. Its `name` is the key
+ * of its value in the answer (and the runtime variable it becomes). `items` / `options` may be a `"{{variable}}"`
+ * string: the variable's own value (an array) is used.
+ * - `checklist`: rows of `items` (objects, or strings) with `columns` (`key` of each item), a link column
+ *   (`linkKey`), tick boxes (`checked`: all ticked at first), `min`/`max` ticked. Answer: the ticked items.
+ * - `choice`: `options` (strings or `{ value, label }`), `multiple`. Answer: a value, or an array of values.
+ * - `text` (`multiline`, `placeholder`, `maxLength`) → string · `number` (`min`, `max`, `step`) → number.
+ * - `confirm`: yes/no (`screenshot`: show the run tab's screenshot; `required`: must be yes) → boolean.
+ * - `file` (`accept`): a file the user drops or picks → `AttachmentRef`.
+ * - `links`: a list of links to open (`items`, `titleKey`, `linkKey`); no answer.
+ */
+export interface AskField {
+  type: 'checklist' | 'choice' | 'text' | 'number' | 'confirm' | 'file' | 'links';
+  name: string;
+  label?: string;
+  description?: string;
+  required?: boolean;
+  default?: unknown;
+  items?: unknown[] | string;
+  columns?: { key: string; label?: string }[];
+  titleKey?: string;
+  linkKey?: string;
+  checked?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: (string | { value: string; label?: string })[] | string;
+  multiple?: boolean;
+  multiline?: boolean;
+  placeholder?: string;
+  maxLength?: number;
+  screenshot?: boolean;
+  accept?: string;
+}
+
+/**
+ * What an Ask step asks the user (its `action`), or what Claude asks at run time (`resume_run.ask`): a title, and
+ * either `fields` (a form the panel draws) or `html` (a self-contained page drawn in the extension's sandbox page; it
+ * answers by calling `answer(value)`: an object's keys become the answer's names, anything else is `{ value }`).
+ * `{{variables}}` are filled in. `timeoutMs`: default 30 minutes, at most 2 hours.
+ */
+export interface AskSpec {
+  title: string;
+  description?: string;
+  fields?: AskField[];
+  html?: string;
+  submitLabel?: string;
+  timeoutMs?: number;
+}
+
+/** The arguments of the `answer_ask` tool (through `tools.call`): the user's answer to a run waiting for them, or Stop. */
+export interface AnswerAskArgs {
+  runId: string;
+  answer?: Record<string, unknown>;
+  /** The user pressed Stop: the run ends as stopped. */
+  stop?: boolean;
 }
 
 /**
@@ -167,6 +232,11 @@ export interface ResumeRunArgs {
   note?: string;
   /** Only with `then: "end"`. */
   status?: 'success' | 'failure';
+  /**
+   * Ask the user first (`then` is not needed): the run shows this form, and the user's answer comes back to Claude as
+   * the next wake (`WakeFields.userAnswer`) on the same step. An older extension refuses it.
+   */
+  ask?: AskSpec;
 }
 
 export interface Events {
@@ -202,8 +272,11 @@ export interface Events {
 }
 export type EventName = keyof Events;
 
-/** `waiting_agent`: an Ask Claude step waits for Claude's `resume_run` (an older plugin never sees it from an older extension). */
-export type RunStatus = 'running' | 'waiting_manual' | 'waiting_agent' | 'success' | 'failure' | 'stopped';
+/**
+ * `waiting_agent`: an Ask Claude step waits for Claude's `resume_run` (an older plugin never sees it from an older
+ * extension). `waiting_user`: an Ask step waits for the user's answer (`answer_ask`).
+ */
+export type RunStatus = 'running' | 'waiting_manual' | 'waiting_agent' | 'waiting_user' | 'success' | 'failure' | 'stopped';
 
 /**
  * Results named after browser-workflow v1's view types (WorkflowSummary, RunState, …: v1 src/shared/types.ts,
@@ -239,7 +312,9 @@ export interface Methods {
   /**
    * One of the workflow tools (browser-workflow v1's names: run_workflow, propose_change, get_failure, …), run by the
    * extension. A name it doesn't know answers `unsupported`. `get_step_schema` takes the plugin's authoring guide in
-   * `args.guide`. `resume_run` takes `ResumeRunArgs`; `run_workflow` takes `claudeCanChange?: boolean`.
+   * `args.guide`. `resume_run` takes `ResumeRunArgs`; `answer_ask` takes `AnswerAskArgs`; `run_workflow` takes
+   * `claudeCanChange?: boolean`, and a `file` input's value as an `AttachmentRef` (the plugin first sends a file Claude
+   * named by path with `attachments.put`).
    */
   'tools.call': { params: { name: string; args?: Record<string, unknown> }; result: ToolOutput };
 
@@ -300,6 +375,12 @@ export interface Methods {
    * piece, or an hour after it was attached (`not_found` then). An older extension answers `unsupported`.
    */
   'attachments.read': { params: { id: string; offset?: number }; result: AttachmentRef & { offset: number; data: string; done: boolean } };
+  /**
+   * A piece of a file the plugin gives the extension to keep (a `file` input Claude named by path): base64 `data` of at
+   * most 512 KiB from `offset`, in order; `last` on the final piece. The file is kept 7 days and is not deleted when a
+   * plugin reads it. An older extension answers `unsupported`.
+   */
+  'attachments.put': { params: AttachmentRef & { offset: number; data: string; last: boolean }; result: { ok: true } };
 }
 
 export type MethodName = keyof Methods;
