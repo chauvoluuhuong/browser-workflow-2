@@ -10,6 +10,7 @@
 // It also marks the "panel turn" on the link (`panelTurn`): true from the moment it returns with an action until the
 // next wait_for_user call, while Claude answers the side panel; the server then sends screens there (claude.show).
 import { LinkError, OPEN_CHROME } from '../link.js';
+import { describeAttachments } from '../attachments.js';
 
 export const DEFAULT_MINUTES = 10;
 export const MAX_MINUTES = 30;
@@ -74,11 +75,14 @@ export function describeWake(d) {
   return parts.filter(Boolean).join(' ');
 }
 
-/** The answer for an action from the side panel. */
-export function describeAction(d) {
+/**
+ * The answer for an action from the side panel. `saved`: the chat message's attachments as saved on this computer
+ * (src/attachments.js), when it had any.
+ */
+export function describeAction(d, saved) {
   if (d?.kind === 'wake') return describeWake(d);
   if (d?.kind === 'chat') {
-    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d.text ?? ''))}.${describeMentions(d.mentions)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
+    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d.text ?? ''))}.${describeMentions(d.mentions)}${describeAttachments(saved)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
   }
   const ids = ['workflowId', 'runId', 'pendingId'].filter((k) => d?.[k]).map((k) => `${k} ${d[k]}`).join(', ');
   return `The user acted in the Browser Workflow side panel: ${d?.text ?? d?.kind ?? 'an action'}${d?.kind ? ` (${d.kind}${ids ? `; ${ids}` : ''})` : ''}.`;
@@ -88,7 +92,7 @@ export function describeAction(d) {
  * @param {{ open(): Promise<void>, on(name: string, fn: (d: any) => void): () => void, call?: (m: string, p: any, t?: number) => Promise<any>, panelTurn?: boolean }} link
  * @param {{ minutes?: number, reply?: string, stop?: boolean }} args `stop`: send the reply and stop listening, without waiting
  * @param {any} ctx the MCP handler's context (progress token, notify, abort signal)
- * @param {{ progressEveryMs?: number, capMs?: number, listeningEveryMs?: number }} [o] `capMs`: answer "still waiting" after this long at most
+ * @param {{ progressEveryMs?: number, capMs?: number, listeningEveryMs?: number, saveAttachments?: (refs: any[]) => Promise<any[]> }} [o] `capMs`: answer "still waiting" after this long at most; `saveAttachments`: saves a chat message's files (src/attachments.js)
  * @returns {Promise<{ text: string, isError?: boolean }>}
  */
 export async function waitForUser(link, args, ctx, o = {}) {
@@ -134,7 +138,12 @@ export async function waitForUser(link, args, ctx, o = {}) {
   if (outcome.how === 'action') {
     link.panelTurn = true;
     tell(link, 'claude.state', { state: 'working' });
-    return { text: describeAction(outcome.data ?? {}) };
+    const d = outcome.data ?? {};
+    let saved;
+    if (d.kind === 'chat' && Array.isArray(d.attachments) && d.attachments.length && o.saveAttachments) {
+      saved = await o.saveAttachments(d.attachments).catch((e) => d.attachments.map((a) => ({ ...a, error: `could not be read: ${e?.message ?? e}` })));
+    }
+    return { text: describeAction(d, saved) };
   }
   if (outcome.how === 'cancelled') {
     tell(link, 'claude.state', { state: 'idle' });
