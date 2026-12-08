@@ -46,7 +46,7 @@ Write `reason` in the user's language, as one sentence.
 | `switch` | `{ cases: [{ jsCondition, nextStepId }], defaultNextStepId }` | `{ matchedJsCondition }` |
 | `manual` | `{ description, timeoutMs? }`: pauses until the user presses Resume | `{ status }` |
 | `download` | `{ source: { xpath, attribute? } \| { request: { urlPattern, method? } }, fileName?, folder?, timeoutMs? }`: saves a plain file into the user's Downloads | `{ fileName, folder, bytes, url }` |
-| `agent` | `{ instruction, answer?, timeoutMs? }`: Ask Claude, pauses until you answer with `resume_run` (below) | Claude's `answer` values |
+| `agent` | `{ goal, scope?, output? }` (a task, below) or `{ instruction, answer?, timeoutMs? }`: pauses until you answer with `resume_run` | Claude's `answer` values |
 | `ask` | `{ title, description?, fields? \| html?, submitLabel?, timeoutMs? }`: Ask the user, pauses until they answer the form in the side panel (below) | the answers, one per field `name` |
 
 Every step has `id`, `stepName`, `description` and `nextStepId` (`null` ends the chain). The run
@@ -97,6 +97,32 @@ cannot: judge a page, choose, read something odd, get past an unexpected screen.
 - If no Claude is listening, an Ask Claude step fails at once. Use it for judgement, not for what a fixed step
   can do: it needs you to be there.
 
+## Task step (Claude does a part of the run)
+
+Build **hybrid** workflows by default: fixed steps for what stays the same (open a page, read a list, loop, save),
+and a task step for the parts that change from site to site or need judgement (an application form that differs
+per company, a page to read and score, a choice). A task step is an `agent` step with a `goal`:
+
+```json
+{ "id": "apply", "stepType": "agent", "stepName": "Fill the application", "nextStepId": "confirm",
+  "action": {
+    "goal": "Open the application form of {{runtime.job.url}}, fill it from the CV, answer the screening questions, and STOP before the final Submit.",
+    "scope": { "hosts": ["linkedin.com", "*"], "mayUpload": ["cv"], "never": ["press the final Submit / Apply", "create an account", "pay"], "maxActions": 60, "timeoutMs": 1200000 },
+    "output": { "formReady": { "type": "boolean" }, "unanswered": { "type": "array", "description": "Questions you could not answer" }, "note": { "type": "string" } } } }
+```
+
+- `goal`: what to achieve, with `{{variables}}`. `output`: the named values you give back (as `answer`; they become
+  runtime variables). The older `instruction` / `answer` still work.
+- `scope`: `hosts` the tab may go to (`"*"` any; a host covers its subdomains), `mayNavigate` (false: stay on the
+  page), `mayUpload` (run file inputs you may put into the page with `page_upload_file({ uid, input: "cv" })`),
+  `never` (what you must never do — stop and say so in `note` instead), `maxActions` (page_* calls on the run's tab
+  in one wake, default 100; past it the tab refuses), `timeoutMs`.
+- **When it wakes you**: the run's tab is marked in `page_list_pages`; select it, do the goal with the page_* tools,
+  ask the user with `resume_run({ runId, ask })` when a decision is theirs, then `resume_run({ runId, then: "next",
+  answer: {…output…}, note })`. Everything you did on the tab is listed for the user under the run's Details.
+- Put the irreversible action (send, submit, apply, pay) **after** an Ask step with a confirm, in its own small task
+  (`maxActions` 3–5, goal "press the final Submit only") or a fixed click.
+
 ## Ask step (ask the user)
 
 When the run needs the user mid-way (pick from a list, confirm before something that sends, submits or pays,
@@ -118,6 +144,11 @@ notification), the user answers, and the run goes on with the answer as runtime 
   `text` (`multiline?`, `placeholder?`), `number` (`min?`, `max?`), `confirm` (`screenshot: true` shows the
   run's page; `required: true` means it must be yes; answer: true/false), `file` (answer: the file), `links`
   (`items`, `titleKey`, `linkKey`: links to open, no answer).
+- An entry of `fields` (or the whole `fields`) may be `"{{var}}"`: the fields an earlier step built, e.g.
+  `[{ "type": "confirm", "name": "submit", "label": "Submit it", "screenshot": true }, "{{runtime.askFields}}"]` with
+  `askFields` one `text` field per question the task could not answer (a `javascript` step gets the previous step's
+  output as its argument: `(a) => ({ variables: { askFields: a.unanswered.map((q, i) => ({ type: "text", name: "q" + (i + 1), label: q })) } })`).
+  Fields that do not fit are left out when the step runs.
 - Or `html` instead of `fields`: a self-contained page (inline CSS and scripts, no outside requests) that calls
   `answer(value)`; an object's keys become the answers, anything else is `{ value }`.
 - `timeoutMs`: default 30 minutes, at most 2 hours; no answer in time fails the step. The user can also Stop.

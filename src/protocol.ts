@@ -157,6 +157,46 @@ export interface WakeFields {
    */
   userAnswer?: Record<string, unknown>;
   askTitle?: string;
+  /** A task step (`agent` with a goal): what to achieve. `question` then carries the same goal. */
+  goal?: string;
+  /** What Claude may do on the run's tab during this wake; the extension refuses the rest. */
+  scope?: AgentScope;
+  /** The named values Claude must give back in `resume_run.answer` (same shape as the step's `answer`). */
+  output?: Record<string, { type: string; description?: string }>;
+  /** How many page_* actions on the run's tab are left in this wake. */
+  actionsLeft?: number;
+}
+
+/**
+ * The limits of a task step (`agent` with a goal), checked by the extension on the run's tab while the run waits for
+ * Claude: page_* calls past `maxActions` are refused, navigating outside `hosts` (or at all when `mayNavigate` is
+ * false), uploads other than the run's file inputs named in `mayUpload`. `never` is told to Claude, not checked.
+ */
+export interface AgentScope {
+  /** Hosts the tab may go to (a host also allows its subdomains); `"*"` allows any. Absent: any. */
+  hosts?: string[];
+  /** false: the tab must stay on its page (no page_navigate_page / page_new_page). Default true. */
+  mayNavigate?: boolean;
+  /** Names of the run's file inputs (`type: "file"` variables) Claude may put into the page's file inputs. */
+  mayUpload?: string[];
+  /** What Claude must never do, in plain words (e.g. "press the final Submit"). */
+  never?: string[];
+  /** page_* calls on the run's tab allowed in one wake (snapshots and screenshots count). Default 100. */
+  maxActions?: number;
+  /** How long the run waits for Claude (ms); default the step's timeoutMs, else 10 minutes. */
+  timeoutMs?: number;
+}
+
+/** One thing Claude did on the run's tab during a wake (kept on the execution, shown under Details). */
+export interface AgentAction {
+  tool: string;
+  /** What it acted on: a uid with its name, a URL, a key, a file input. */
+  target?: string;
+  /** A short result ("ok", the error, the page's new address). */
+  result?: string;
+  /** Refused by the scope. */
+  refused?: boolean;
+  at: string;
 }
 
 /**
@@ -353,6 +393,12 @@ export interface Methods {
   'inspect.console': { params?: { types?: string[] }; result: InspectAnswer };
   'inspect.network': { params?: { resourceTypes?: string[] }; result: InspectAnswer };
   'inspect.request': { params: { reqid: number }; result: InspectAnswer };
+  /**
+   * Puts a file into the file input with this uid (fires input/change): `input`, a run's file input by name (only on
+   * the tab of a run waiting for Claude, and only one its step's scope names in `mayUpload`), or `path`, a file on
+   * this computer (`DOM.setFileInputFiles`). An older extension answers `unsupported`.
+   */
+  'inspect.upload': { params: { uid: string; input?: string; path?: string }; result: InspectAnswer };
 
   // The side-panel chat (Use with Claude). Sent by the plugin (claude.state and claude.reply by wait_for_user,
   // claude.show by the tools that show a screen); an older extension answers `unsupported` and the plugin goes on

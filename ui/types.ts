@@ -161,6 +161,20 @@ export interface AskClaudeEntry {
   then?: string;
   answer?: Record<string, unknown>;
   note?: string;
+  /** A task step (an agent step with a goal: `question` is the goal). */
+  task?: boolean;
+  /** What Claude did on the pages while the run waited (page tools), oldest first. */
+  actions?: AgentActionView[];
+}
+
+/** One page action Claude took during a run (or was refused by the task step's scope). */
+export interface AgentActionView {
+  /** The page tool, e.g. click, fill, navigate_page, upload_file. */
+  tool: string;
+  target?: string;
+  result?: string;
+  refused?: boolean;
+  at: string;
 }
 
 export interface RunState {
@@ -176,8 +190,11 @@ export interface RunState {
   /** Set when the run was started with stopAfterStepId (testing a fix). */
   stopAfterStepId?: string;
   manual?: { stepName: string; instruction: string };
-  /** The run waits for Claude (status waiting_agent): the question, and the failed step that asked it, if any. */
-  agent?: { stepId: string; stepName: string; question: string; failedStepName?: string; error?: string; untilMs: number };
+  /**
+   * The run waits for Claude (status waiting_agent): the question (a task step's goal, `task`), the failed step
+   * that asked it, if any, and what Claude did on the pages so far.
+   */
+  agent?: { stepId: string; stepName: string; question: string; failedStepName?: string; error?: string; untilMs: number; task?: boolean; actions?: AgentActionView[] };
   /**
    * Each time this run asked Claude (an Ask Claude step, or a failed step), oldest first: the question and what came
    * of it. `state` waiting / ok (answered) / failed (`errorType`: claude_unavailable, agent_timeout, ended_by_claude).

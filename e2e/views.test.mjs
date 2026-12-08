@@ -81,6 +81,12 @@ async function showInChat(result, { theme = 'light', locale = 'en-US' } = {}) {
   await chat.evaluate((r) => window.showResult(r), { content: result.raw.content, structuredContent: result.raw.structuredContent, isError: result.raw.isError });
 }
 const widgetText = () => chat.frameLocator('#w').locator('body').innerText();
+/** Opens the run view's Details (closed at first: steps, answers, what Claude did, inputs). */
+const openDetails = async () => {
+  const b = chat.frameLocator('#w').getByRole('button', { name: /^(Details|Chi tiết)$/ }).first();
+  await until(async () => (await b.count()) > 0, 10_000, 'the Details button');
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
 const panelText = () => panel.locator('body').innerText();
 /** The side panel's workflows: Home (an older panel), or the chat's greeting → List workflows (a card, or a screen). */
 const panelHome = async () => {
@@ -227,7 +233,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     // The first run of a workflow carries the answer to "may Claude change it on its own?" (the run form asks it).
     const started = await tool('run_workflow', { id: 'e2e-views-ok', claudeCanChange: false });
     await showInChat(started);
-    await until(async () => /Done · 2 steps/.test(await widgetText()), 60_000, 'the run to finish');
+    await until(async () => /Done, 4 results/.test(await widgetText()), 60_000, 'the run to finish');
     const t = await widgetText();
     assert.match(t, /Saved clips\/clip\.mp4/);
     assert.match(t, /Show in folder/);
@@ -284,7 +290,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       ['import', 'import_workflow', { json: JSON.stringify(okWorkflow('e2e-views-import', 'Imported clip')), fileName: 'clip.json' }, 'Save workflow'],
       ['draft', 'propose_workflow', { workflow: okWorkflow('e2e-views-draft', 'Draft clip') }, 'Test run'],
       ['runSetup', 'ui_test_draft', { pendingId: form.data.pendingId }, 'Run With an input'],
-      ['run', 'show_run', { runId: okRun }, 'Done · 2 steps'],
+      ['run', 'show_run', { runId: okRun }, 'Done, 4 results'],
       ['failure', 'show_failure', { runId: failRun }, 'Failed at step 1 of 1'],
       ['change', 'propose_change', { workflowId: 'e2e-views-fail', reason: 'The button has another id.', runId: failRun, changes: [{ stepId: 'click', step: { action: { xpathSelector: '//button' } } }] }, 'Proposed fix'],
       ['runs', 'list_runs', { workflowId: 'e2e-views-ok' }, 'Runs'],
@@ -328,8 +334,11 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     assert.equal(await w.getByRole('button', { name: 'Start run' }).isDisabled(), false);
     await w.getByRole('button', { name: 'Start run' }).click();
     // The run reaches the Ask Claude step: it waits, and the widget says for what.
-    await until(async () => (await widgetText()).includes('Waiting for Claude: Which link on this page is the clip?'), 60_000, 'the run to wait for Claude');
-    assert.match(await widgetText(), /Claude in this run/);
+    await until(async () => (await widgetText()).includes('Claude is working on: Which link on this page is the clip?'), 60_000, 'the run to wait for Claude');
+    // What the run needs is one line; the steps and what Claude did are under Details.
+    assert.doesNotMatch(await widgetText(), /What Claude did/);
+    await openDetails();
+    assert.match(await widgetText(), /What Claude did/);
     await shot(chat, 'widget-run-waiting-claude-en-light');
     const waiting = (await tool('read_runs', { workflowId: 'e2e-views-ask' })).text;
     const runId = /- (\S+) /.exec(waiting)?.[1];
@@ -338,7 +347,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       for (const [lang, theme] of combos.slice(1)) {
         await tool('ui_set_language', { lang });
         await showInChat(await tool('show_run', { runId }), { theme, locale: lang === 'vi' ? 'vi-VN' : 'en-US' });
-        await until(async () => /(Waiting for Claude|Đang chờ Claude):/.test(await widgetText()), 10_000, 'the waiting run');
+        await until(async () => /(Claude is working on|Claude đang làm):/.test(await widgetText()), 10_000, 'the waiting run');
         await shot(chat, `widget-run-waiting-claude-${lang}-${theme}`);
       }
       await tool('ui_set_language', { lang: 'en' });
@@ -350,9 +359,10 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     await tool('wait_for_user', { minutes: 0.001 });
     const answered = await tool('resume_run', { runId, then: 'next', answer: { clip: 'clip.mp4' }, note: 'The clip is the second link.' });
     assert.equal(answered.isError, false, answered.text);
-    await until(async () => /Done · 2 steps/.test(await widgetText()), 60_000, 'the run to finish');
+    await until(async () => /Done · 2 steps|Done, \d+ results?/.test(await widgetText()), 60_000, 'the run to finish');
+    await openDetails();
     const t = await widgetText();
-    assert.match(t, /Claude in this run/);
+    assert.match(t, /What Claude did/);
     assert.match(t, /The clip is the second link\./);
     assert.match(t, /clip: clip\.mp4/);
     await shot(chat, 'widget-run-asked-en-light');
@@ -362,9 +372,10 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     for (const [lang, theme] of [['en', 'light'], ['en', 'dark'], ['vi', 'light'], ['vi', 'dark']]) {
       await showInChat({ raw: { content: [{ type: 'text', text: 'sample' }], structuredContent: askedRun(lang), isError: false } }, { theme, locale: lang === 'vi' ? 'vi-VN' : 'en-US' });
       const expect = lang === 'vi'
-        ? ['Không hỏi được Claude: Claude chưa kết nối.', 'Claude trong lần chạy này', 'Sau khi bước “Click the missing button” bị lỗi']
-        : ['Ask Claude could not run: Claude is not connected.', 'Claude in this run', 'After “Click the missing button” failed'];
+        ? ['Không hỏi được Claude: Claude chưa kết nối.', 'Claude đã làm gì', 'Sau khi bước “Click the missing button” bị lỗi']
+        : ['Ask Claude could not run: Claude is not connected.', 'What Claude did', 'After “Click the missing button” failed'];
       await until(async () => (await widgetText()).includes(expect[0]), 10_000, 'the failure text');
+      await openDetails();
       const t = await widgetText();
       for (const e of expect) assert.ok(t.includes(e), `${lang}: ${e}`);
       assert.ok(t.includes('The clip is the second link, “clip.mp4”.'));
@@ -391,7 +402,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       await until(async () => (await panelText()).includes('Browser Workflow'), 10_000, 'the panel');
       await until(async () => (await panelText()).match(lang === 'vi' ? /Đang chờ bạn duyệt/ : /Waiting for your approval/), 10_000, 'the badge');
       await shot(panel, `panel-home-badge-${lang}-${theme}`);
-      await panel.getByRole('button', { name: lang === 'vi' ? 'Xem' : 'Review', exact: true }).click();
+      await panel.getByRole('button', { name: lang === 'vi' ? 'Xem' : 'Review', exact: true }).first().click();
       await until(async () => (await panel.locator('input[id^="name-"]').count()) > 0, 10_000, 'the draft in the panel');
       await shot(panel, `panel-draft-${lang}-${theme}`);
       // Left unsaved: the free plan keeps 3 workflows.
@@ -399,7 +410,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       const row = panel.locator('.row-wrap', { hasText: 'Click the missing button' }).last();
       await until(async () => (await row.count()) > 0, 10_000, 'the workflow in the panel');
       await row.getByRole('button', { name: /^(Run|Chạy) / }).click();
-      await until(async () => /(Failed at step|Lỗi ở bước|bước 1)/.test(await panelText()), 60_000, 'the failure');
+      await until(async () => /(Failed at step|Lỗi ở bước)/.test(await panelText()), 60_000, 'the failure');
       await shot(panel, `panel-failure-${lang}-${theme}`);
     }
     await tool('ui_set_language', { lang: 'en' });
@@ -481,6 +492,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     ]);
     // The run view lists what the user answered.
     await showInChat(await tool('show_run', { runId }));
+    await openDetails();
     await until(async () => (await widgetText()).includes('You answered'), 10_000, 'the answers');
     assert.match(await widgetText(), /Senior Node\.js Engineer, Backend Lead/);
     await shot(chat, 'widget-run-answered-en-light');

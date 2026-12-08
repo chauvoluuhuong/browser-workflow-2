@@ -226,3 +226,20 @@ clients, whether the extension is connected).
 The view types (`WorkflowSummary`, `RunState`, …) are browser-workflow v1's (`src/shared/types.ts`). The
 inspector works only on the tabs of the extension's own "Browser Workflow" tab group. Proposals and approvals
 come with the side panel package, accounts with the accounts package: new methods, added the same way.
+
+### Task steps (agent with a goal)
+
+- An `agent` step may carry `goal`, `scope` (`AgentScope`) and `output` instead of `instruction` / `answer` (both
+  still work). The wake (`user.action` kind `wake`) adds `goal`, `scope`, `output` and `actionsLeft`; `question`
+  carries the goal too, so an older plugin still says what to do.
+- While a run waits for Claude, the extension checks each page call (`inspect.newPage`, `navigate`, `snapshot`,
+  `screenshot`, `click`, `fill`, `pressKey`, `evaluate`, `upload`, `waitFor`; not `listPages`, `selectPage`,
+  `console`, `network`, `request`) against the task step's scope, and refuses with `failed` and the reason: past
+  `maxActions` (default 100, over all wakes of the step); a new address outside `hosts`, or any new address with
+  `mayNavigate: false`; acting on a page outside `hosts`; `inspect.upload` with an `input` not in `mayUpload`, or with
+  a `path`. Every call (refused ones too) is kept as an `AgentAction` (tool, target, short result) on
+  `run.agent.actions`, then on the execution; the run view lists them under Details. A step with no goal is recorded
+  but not limited.
+- `inspect.upload { uid, input?, path? }` (new): a run's kept file (by input name) or a path on this computer
+  into a file input. An older extension answers `unsupported`.
+- An ask's `fields` (or any entry of it) may be a `"{{var}}"` string holding fields; each is checked when the step runs, and one that does not fit is left out.
