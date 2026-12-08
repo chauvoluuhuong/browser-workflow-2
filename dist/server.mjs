@@ -82481,10 +82481,23 @@ function describeWake(d2) {
   if (details) parts.push(`Details: ${details}`);
   return parts.filter(Boolean).join(" ");
 }
+function describeAsk(ask) {
+  if (!ask || typeof ask !== "object" || !ask.runId) return "";
+  const fields = (Array.isArray(ask.fields) ? ask.fields : []).map((f2) => {
+    const head = `${f2.name} (${f2.type}${f2.label ? `, "${f2.label}"` : ""})`;
+    if (Array.isArray(f2.items) && f2.items.length) return `${head}: items ${f2.items.map((x2, i2) => `${i2 + 1}. ${x2}`).join("; ")}`;
+    if (Array.isArray(f2.options) && f2.options.length) return `${head}: options ${f2.options.map((o2) => JSON.stringify(o2)).join(", ")}`;
+    return head;
+  });
+  return ` Run ${ask.runId} waits for the user's answer to ${JSON.stringify(String(ask.title ?? ""))}${fields.length ? `; fields: ${fields.join(" | ")}` : ""}. If their message answers it, call answer_ask({ runId: "${ask.runId}", answer }) with exactly their choices (a checklist as the item indexes, counting from 0, of the items they named: item 1 above is index 0; a confirm as true/false; leave out what they did not say), or answer_ask({ runId, stop: true }) if they want the run stopped. If they want to skip this one, answer the way the form skips (a confirm false, nothing ticked). If their message does not answer it, leave the ask to them.`;
+}
 function describeAction(d2, saved) {
   if (d2?.kind === "wake") return describeWake(d2);
+  if (d2?.kind === "stop") {
+    return `The user pressed Stop in the Browser Workflow side panel${d2.runId ? ` (run ${d2.runId} is stopped)` : ""}: stop what you were doing for them now and start nothing else. Call wait_for_user with a one-line reply saying you stopped, and keep listening.`;
+  }
   if (d2?.kind === "chat") {
-    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d2.text ?? ""))}.${describeMentions(d2.mentions)}${describeAttachments(saved)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
+    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d2.text ?? ""))}.${describeMentions(d2.mentions)}${describeAttachments(saved)}${describeAsk(d2.ask)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
   }
   const ids = ["workflowId", "runId", "pendingId"].filter((k2) => d2?.[k2]).map((k2) => `${k2} ${d2[k2]}`).join(", ");
   return `The user acted in the Browser Workflow side panel: ${d2?.text ?? d2?.kind ?? "an action"}${d2?.kind ? ` (${d2.kind}${ids ? `; ${ids}` : ""})` : ""}.`;

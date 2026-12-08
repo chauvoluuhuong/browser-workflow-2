@@ -99,6 +99,8 @@ export interface WidgetProps {
   root?: ViewPayload;
   /** The side panel: drawn above the views (the Home button and the "waiting for your approval" badge). */
   top?: (nav: Nav, current: ViewPayload | undefined) => ComponentChildren;
+  /** The side panel: drawn below the views (the chat's composer, over every screen but the chat). */
+  bottom?: (nav: Nav, current: ViewPayload | undefined) => ComponentChildren;
   /**
    * A view to draw at once, with no tool call (a screen in the side panel's chat). Such a widget sits inside
    * another one: it takes no tool results from the app and does not say which view is on top.
@@ -141,7 +143,7 @@ function asCard(b: Bridge, top: () => ViewPayload | undefined): Bridge {
   });
 }
 
-export function Widget({ bridge: outer, start, top: drawTop, initial, root }: WidgetProps) {
+export function Widget({ bridge: outer, start, top: drawTop, bottom: drawBottom, initial, root }: WidgetProps) {
   // In the side panel every Widget but the panel's own (which has the chat as its root) is a card in the chat.
   const card = outer.surface === 'panel' && !root;
   const topRef = useRef<ViewPayload>();
@@ -301,6 +303,7 @@ export function Widget({ bridge: outer, start, top: drawTop, initial, root }: Wi
               <div class="skel" />
             </div>
           )}
+          {top && drawBottom?.(navValue, top.p)}
         </div>
       </NavContext.Provider>
     </I18nContext.Provider>

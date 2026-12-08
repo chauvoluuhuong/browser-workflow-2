@@ -104,10 +104,28 @@ export function describeWake(d) {
  * The answer for an action from the side panel. `saved`: the chat message's attachments as saved on this computer
  * (src/attachments.js), when it had any.
  */
+/**
+ * A run waits for the user's answer while they write: what it asks, so Claude answers it for them when their
+ * message does (answer_ask, only with what they wrote).
+ */
+export function describeAsk(ask) {
+  if (!ask || typeof ask !== 'object' || !ask.runId) return '';
+  const fields = (Array.isArray(ask.fields) ? ask.fields : []).map((f) => {
+    const head = `${f.name} (${f.type}${f.label ? `, "${f.label}"` : ''})`;
+    if (Array.isArray(f.items) && f.items.length) return `${head}: items ${f.items.map((x, i) => `${i + 1}. ${x}`).join('; ')}`;
+    if (Array.isArray(f.options) && f.options.length) return `${head}: options ${f.options.map((o) => JSON.stringify(o)).join(', ')}`;
+    return head;
+  });
+  return ` Run ${ask.runId} waits for the user's answer to ${JSON.stringify(String(ask.title ?? ''))}${fields.length ? `; fields: ${fields.join(' | ')}` : ''}. If their message answers it, call answer_ask({ runId: "${ask.runId}", answer }) with exactly their choices (a checklist as the item indexes, counting from 0, of the items they named: item 1 above is index 0; a confirm as true/false; leave out what they did not say), or answer_ask({ runId, stop: true }) if they want the run stopped. If they want to skip this one, answer the way the form skips (a confirm false, nothing ticked). If their message does not answer it, leave the ask to them.`;
+}
+
 export function describeAction(d, saved) {
   if (d?.kind === 'wake') return describeWake(d);
+  if (d?.kind === 'stop') {
+    return `The user pressed Stop in the Browser Workflow side panel${d.runId ? ` (run ${d.runId} is stopped)` : ''}: stop what you were doing for them now and start nothing else. Call wait_for_user with a one-line reply saying you stopped, and keep listening.`;
+  }
   if (d?.kind === 'chat') {
-    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d.text ?? ''))}.${describeMentions(d.mentions)}${describeAttachments(saved)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
+    return `The user wrote in the Browser Workflow side panel's chat: ${JSON.stringify(String(d.text ?? ''))}.${describeMentions(d.mentions)}${describeAttachments(saved)}${describeAsk(d.ask)} Do what they ask, then call wait_for_user with your short answer to them in reply, to show it in the side panel and keep listening.`;
   }
   const ids = ['workflowId', 'runId', 'pendingId'].filter((k) => d?.[k]).map((k) => `${k} ${d[k]}`).join(', ');
   return `The user acted in the Browser Workflow side panel: ${d?.text ?? d?.kind ?? 'an action'}${d?.kind ? ` (${d.kind}${ids ? `; ${ids}` : ''})` : ''}.`;

@@ -584,6 +584,95 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     await until(async () => (await runStatus(runId)) === 'success', 60_000, 'the run to finish');
     assert.deepEqual((await tool('show_run_data', { runId })).data.rows, [{ keep: true }]);
   });
+
+  it('the composer stays under every screen; an answer typed while an ask waits reaches Claude; Stop ends the run and stops Claude', async () => {
+    const proposed = await tool('propose_workflow', { workflow: {
+      id: 'e2e-views-type', name: 'Type the answer', pageUrl: `${site.url}/media`, description: 'Asks which jobs, then keeps them',
+      environmentVariableSchema: { type: 'object', properties: { jobs: { type: 'array', default: JOBS } } },
+      steps: [
+        { id: 'pick', stepType: 'ask', stepName: 'Choose jobs', nextStepId: 'out', action: { title: 'Chọn việc để nộp', fields: [{ type: 'checklist', name: 'chosen', label: 'Jobs', items: '{{jobs}}', columns: [{ key: 'title' }, { key: 'company' }, { key: 'score' }], min: 1 }] } },
+        { id: 'out', stepType: 'extractData', stepName: 'Keep the chosen', action: { jsCode: '() => {{chosen}}.map((j) => ({ title: j.title }))' }, nextStepId: null },
+      ],
+    } });
+    assert.equal(proposed.isError, false, proposed.text);
+    const dock = panel.locator('.composer-dock');
+
+    // A run asks the user; Claude listens.
+    const started = await tool('ui_test_draft', { pendingId: proposed.data.pendingId, variables: {} });
+    assert.equal(started.data.view, 'run', started.text);
+    const runId = started.data.run.runId;
+    await until(async () => (await runStatus(runId)) === 'waiting_user', 60_000, 'the run to ask');
+    let waiting = tool('wait_for_user', { minutes: 1 });
+    await panel.bringToFront();
+    // The panel speaks English again (the screenshots before switched it to Vietnamese).
+    await tool('ui_set_language', { lang: 'en' });
+    await panel.reload();
+    await until(async () => (await panel.locator('.w.chat .composer-wrap').count()) > 0, 15_000, 'the chat after reload');
+    // The user writes in the chat; the message carries what the run asks.
+    const chatBox = panel.locator('.w.chat .composer-wrap');
+    await until(async () => /waits for your answer/.test(await chatBox.innerText()), 10_000, 'the busy line in the chat');
+    await chatBox.locator('.ced').click();
+    await panel.keyboard.type('show me the run');
+    await chatBox.getByRole('button', { name: 'Send', exact: true }).click();
+    const first = await waiting;
+    assert.match(first.text, /show me the run/);
+    assert.match(first.text, new RegExp(`Run ${runId} waits for the user's answer to "Chọn việc để nộp"`));
+    // Claude shows the run in the panel; the user opens it full size: a screen over the chat.
+    await tool('show_run', { runId });
+    waiting = tool('wait_for_user', { minutes: 1, reply: 'Here is the run.' });
+    const openView = panel.locator('.view-card').last().getByRole('button', { name: 'Open' });
+    await until(async () => (await openView.count()) > 0, 15_000, 'the run card in the chat');
+    await openView.click();
+    await until(async () => (await dock.count()) === 1 && (await panel.locator('.ask-card').count()) > 0, 10_000, 'the run screen with the composer');
+    // The run screen over the chat keeps the composer at the bottom of the panel, in sight.
+    await until(async () => /waits for your answer/.test(await dock.innerText()), 10_000, 'the busy line');
+    const box = await dock.locator('.ced').boundingBox();
+    assert.ok(box && box.y + box.height <= 760, `the composer in sight (${JSON.stringify(box)})`);
+    // Nothing typed: the button is Stop; typed: Send.
+    assert.equal(await dock.getByRole('button', { name: 'Stop', exact: true }).count(), 1, 'Stop while the run goes');
+    assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).count(), 0);
+    await shot(panel, 'panel-dock-ask-en-light');
+    await dock.locator('.ced').click();
+    await panel.keyboard.type('apply to job 1 and 3');
+    await until(async () => (await dock.getByRole('button', { name: 'Send', exact: true }).count()) === 1, 5_000, 'Send once typed');
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    // Claude gets the message with what the run asks, and answers the ask for the user with exactly their choice.
+    const msg = await waiting;
+    assert.match(msg.text, /apply to job 1 and 3/);
+    assert.match(msg.text, new RegExp(`Run ${runId} waits for the user's answer to "Chọn việc để nộp"`));
+    assert.match(msg.text, /items 1\. Senior Node\.js Engineer · Acme · 86; 2\. Full Stack \(TypeScript\) · Beta · 78; 3\. Backend Lead · Gamma · 71/);
+    assert.match(msg.text, /answer_ask/);
+    // After Send the panel shows the chat, where Claude's answer comes.
+    await until(async () => (await dock.count()) === 0 && (await panel.locator('.w.chat').isVisible()), 5_000, 'back to the chat');
+    const answered = await tool('answer_ask', { runId, answer: { chosen: [0, 2] } });
+    assert.equal(answered.isError, false, answered.text);
+    await until(async () => (await runStatus(runId)) === 'success', 60_000, 'the run to finish');
+    assert.deepEqual((await tool('show_run_data', { runId })).data.rows, [{ title: 'Senior Node.js Engineer' }, { title: 'Backend Lead' }]);
+
+    // Claude is working on the message (no wait_for_user yet): the chat's button is Stop too.
+    await until(async () => /Claude is working/.test(await chatBox.innerText()), 10_000, 'Claude working');
+    assert.equal(await chatBox.getByRole('button', { name: 'Stop', exact: true }).count(), 1);
+    // A second run asks; Stop under the account screen ends it and tells Claude to stop.
+    const again = await tool('ui_test_draft', { pendingId: proposed.data.pendingId, variables: {} });
+    assert.equal(again.data.view, 'run', again.text);
+    const run2 = again.data.run.runId;
+    await until(async () => (await runStatus(run2)) === 'waiting_user', 60_000, 'the second run to ask');
+    await panel.locator('.w.chat .hd').getByRole('button', { name: 'Account' }).click();
+    await until(async () => (await dock.count()) === 1 && /Stop ends the run/.test(await dock.innerText()), 10_000, 'what Stop does');
+    await dock.getByRole('button', { name: 'Stop', exact: true }).click();
+    await until(async () => (await runStatus(run2)) === 'stopped', 15_000, 'the run stopped');
+    // Claude's page actions are refused until it listens again, and its next wait_for_user says Stop.
+    const refused = await tool('page_take_snapshot', {});
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /pressed Stop/);
+    const stop = await tool('wait_for_user', { minutes: 0.2 });
+    assert.match(stop.text, new RegExp(`pressed Stop in the Browser Workflow side panel \\(run ${run2} is stopped\\)`));
+    await until(async () => !/Stop ends the run/.test(await panelText()), 10_000, 'nothing going');
+    await shot(panel, 'panel-dock-stopped-en-light');
+    // Listening again: page actions are Claude's again.
+    await tool('wait_for_user', { minutes: 0.001 });
+    assert.doesNotMatch((await tool('page_take_snapshot', {})).text, /pressed Stop/);
+  });
 });
 
 // ---------- the side panel's Claude chat (Use with Claude), from a fake runtime ----------
@@ -614,7 +703,8 @@ const PANEL_PAGE = `<!doctype html><html><head><meta charset="utf-8"><link rel="
       case 'user.action': return { delivered: !!c.delivered };
       default:
         if (!c.chat) return undefined; // an extension without the chat
-        if (m.bw === 'chat.state') return { state: c.state, ...(typeof c.attach === 'boolean' ? { attachments: c.attach } : {}) };
+        if (m.bw === 'chat.state') return { state: c.state, ...(typeof c.attach === 'boolean' ? { attachments: c.attach } : {}), ...('run' in c ? { run: c.run } : {}) };
+        if (m.bw === 'chat.stop') { const run = c.run; c.run = null; c.state = c.state === 'working' ? 'listening' : c.state; return { ok: true, ...(run ? { run: run.runId } : {}), claude: true }; }
         if (m.bw === 'chat.log') return { entries: c.entries };
         if (m.bw === 'chat.mentions') {
           const q = (m.query || '').toLowerCase();
@@ -641,7 +731,7 @@ const PANEL_PAGE = `<!doctype html><html><head><meta charset="utf-8"><link rel="
     storage: { session: { set: async (o) => { Object.assign(window.__storage, o); } } },
   };
   window.__emit = (name, data) => listeners.forEach((f) => f({ bw: 'event', name, data }));
-  window.__update = (patch) => { Object.assign(window.__cfg, patch); window.__emit('chat.update', { state: window.__cfg.state, entries: window.__cfg.entries }); };
+  window.__update = (patch) => { Object.assign(window.__cfg, patch); window.__emit('chat.update', { state: window.__cfg.state, entries: window.__cfg.entries, ...('run' in window.__cfg ? { run: window.__cfg.run } : {}) }); };
   window.start = async (cfg) => {
     window.__cfg = cfg;
     // An older panel kept the user's choice of the Claude chat: it no longer counts (Claude Code always).
@@ -686,7 +776,7 @@ const CHAT_TEXT = {
     queued: 'Waits until Claude is done with the first one', stopped: 'Claude stopped listening.', review: 'Review', use: 'Start with Claude',
     withCode: 'Opens Claude Code', toChat: 'switch to the Claude chat',
     hello: 'Hi. You have 3 workflows. The last run: VnExpress Xe: times (Done).', list: 'List workflows', runLast: 'Run VnExpress Xe: times', lastRun: 'See the last run', newWf: 'New workflow',
-    chat: 'Chat', account: 'Account', send: 'Send', mention: 'Mention', runs: 'Runs', tabs: 'Open tabs', nothing: 'Nothing opened?',
+    chat: 'Chat', account: 'Account', send: 'Send', stop: 'Stop', mention: 'Mention', runs: 'Runs', tabs: 'Open tabs', nothing: 'Nothing opened?',
   },
   vi: {
     wf: [['VnExpress Xe: giờ đăng', 'vnexpress.net'], ['Chotot: tìm iPhone', 'chotot.com'], ['TradingView DXY', 'tradingview.com']],
@@ -703,7 +793,7 @@ const CHAT_TEXT = {
     queued: 'Sẽ đến Claude khi nó làm xong tin nhắn trước', stopped: 'Claude đã ngừng nghe.', review: 'Xem', use: 'Bắt đầu với Claude',
     withCode: 'Mở bằng Claude Code', toChat: 'đổi sang chat Claude',
     hello: 'Chào bạn. Bạn có 3 workflow. Lần chạy gần nhất: VnExpress Xe: giờ đăng (Xong).', list: 'Liệt kê workflow', runLast: 'Chạy VnExpress Xe: giờ đăng', lastRun: 'Xem lần chạy cuối', newWf: 'Tạo workflow mới',
-    chat: 'Khung chat', account: 'Tài khoản', send: 'Gửi', mention: 'Nhắc đến', runs: 'Lần chạy', tabs: 'Tab đang mở', nothing: 'Không thấy gì mở ra?',
+    chat: 'Khung chat', account: 'Tài khoản', send: 'Gửi', stop: 'Dừng', mention: 'Nhắc đến', runs: 'Lần chạy', tabs: 'Tab đang mở', nothing: 'Không thấy gì mở ra?',
   },
 };
 const PROMPTS = {
@@ -849,7 +939,7 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         ]);
         await sees(x.working);
         await sees(x.queued);
-        assert.equal(await btn(x.send).isDisabled(), true, 'Send waits for text');
+        assert.equal(await btn(x.stop).count(), 1, 'Stop while Claude works and nothing is typed');
         await shotChat(`chat-5-chat-working-${tag}`);
 
         // 6 · Claude stopped: the log stays, Start with Claude takes the composer's place (Claude Code).
@@ -1159,6 +1249,29 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
       await sees(F.notSent);
     });
   }
+
+  it('Gửi / Dừng: Stop while Claude works or a run goes, Send once something is typed; the account screen keeps the composer (vi)', async () => {
+    await start(chatCfg('vi', { state: 'working', run: { runId: 'r-1', workflowName: 'Nộp đơn LinkedIn', status: 'waiting_user' } }));
+    const box = page.locator('.w.chat .composer-wrap');
+    await until(async () => (await box.getByRole('button', { name: 'Dừng', exact: true }).count()) === 1, 5_000, 'Dừng');
+    assert.match(await box.innerText(), /“Nộp đơn LinkedIn” đang chờ bạn trả lời: trả lời trên thẻ, hoặc gõ vào đây cho Claude/);
+    await shotChat('chat-stop-vi-light');
+    await box.locator('.ced').click();
+    await page.keyboard.type('nộp job 1 và 3');
+    await until(async () => (await box.getByRole('button', { name: 'Gửi', exact: true }).count()) === 1, 5_000, 'Gửi once typed');
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.press('Backspace');
+    await until(async () => (await box.getByRole('button', { name: 'Dừng', exact: true }).count()) === 1, 5_000, 'Dừng again');
+    // A screen over the chat (the account) keeps the composer, with the same Stop.
+    await page.getByRole('button', { name: 'Tài khoản' }).first().click();
+    const dock = page.locator('.composer-dock');
+    await until(async () => (await dock.count()) === 1 && (await dock.isVisible()), 5_000, 'the composer under the account screen');
+    assert.equal(await dock.getByRole('button', { name: 'Dừng', exact: true }).count(), 1);
+    await dock.getByRole('button', { name: 'Dừng', exact: true }).click();
+    await until(async () => (await sent('chat.stop')).length === 1, 5_000, 'chat.stop');
+    await until(async () => (await dock.innerText()).includes('Đã dừng.'), 5_000, 'Đã dừng.');
+    assert.equal(await dock.getByRole('button', { name: 'Gửi', exact: true }).count(), 1, 'Gửi once nothing goes');
+  });
 
   it('an extension without the chat: the composer is open with no status, Send goes as a user.action', async () => {
     await start(chatCfg('en', { chat: false, delivered: false }));

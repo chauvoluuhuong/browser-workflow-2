@@ -236,6 +236,13 @@ svg.is-bad { color: var(--bad); }
 
 .composer-wrap { flex: none; position: relative; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .composer { display: flex; gap: 8px; align-items: flex-end; }
+.btn.stop { color: var(--bad); border-color: currentColor; background: transparent; display: inline-flex; align-items: center; gap: 5px; }
+.btn.stop:hover:not(:disabled) { background: var(--bad-bg); }
+.busy-line { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); }
+.busy-line .row-main { flex: 1; min-width: 0; }
+/* The composer under every screen over the chat: stays at the bottom of the panel. */
+.composer-dock { position: sticky; bottom: 0; z-index: 4; background: light-dark(#ffffff, #1f2023); padding-top: 0; padding-bottom: 10px; }
+.composer-dock .start { margin: 0; }
 .ced { flex: 1; min-width: 0; min-height: 38px; max-height: 140px; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--radius); padding: 8px 10px; font-size: 13.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text; }
 .ced:focus { border-color: var(--accent); }
 .ced.is-empty::before { content: attr(data-ph); color: var(--fg-3); pointer-events: none; }
