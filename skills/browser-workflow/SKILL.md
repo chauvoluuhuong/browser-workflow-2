@@ -38,7 +38,7 @@ Write `reason` in the user's language, as one sentence.
 | stepType | action | output |
 |---|---|---|
 | `navigate` | `{ value: url }` | `{ success }` |
-| `executeXpathCommand` | `{ xpathSelector, command, value?, timeoutMs? }`; commands: click, fill, type, press, hover, selectOption, check, uncheck, focus, scrollIntoView, waitFor | `{ success }` |
+| `executeXpathCommand` | `{ xpathSelector, command, value?, timeoutMs? }`; commands: click, fill, type, press, hover, selectOption, check, uncheck, focus, scrollIntoView, waitFor, upload (`value`: a file input, e.g. `{{cv}}`) | `{ success }` |
 | `javascript` | `{ jsCode }`: runs in the page | whatever it returns |
 | `extractData` | `{ jsCode }`: returns the items (array or object), **unwrapped** | the items, saved as run data |
 | `delay` | `{ value: "1500" }` (ms) | `{ success }` |
@@ -47,6 +47,7 @@ Write `reason` in the user's language, as one sentence.
 | `manual` | `{ description, timeoutMs? }`: pauses until the user presses Resume | `{ status }` |
 | `download` | `{ source: { xpath, attribute? } \| { request: { urlPattern, method? } }, fileName?, folder?, timeoutMs? }`: saves a plain file into the user's Downloads | `{ fileName, folder, bytes, url }` |
 | `agent` | `{ instruction, answer?, timeoutMs? }`: Ask Claude, pauses until you answer with `resume_run` (below) | Claude's `answer` values |
+| `ask` | `{ title, description?, fields? \| html?, submitLabel?, timeoutMs? }`: Ask the user, pauses until they answer the form in the side panel (below) | the answers, one per field `name` |
 
 Every step has `id`, `stepName`, `description` and `nextStepId` (`null` ends the chain). The run
 starts at the steps nothing points to. `pageUrl`, if set, is opened before the first step.
@@ -54,7 +55,9 @@ starts at the steps nothing points to. `pageUrl`, if set, is opened before the f
 ## Variables
 
 - **Inputs:** `environmentVariableSchema.properties` (give each a `title`, and a `default` when
-  sensible; list the required ones in `required`). **State:** `runTimeVariableSchema` (defaults only).
+  sensible; list the required ones in `required`). `type: "file"` asks for a file (a CV, a photo): the run form
+  takes a dropped file, and you pass `{ "path": "/absolute/path" }` to `run_workflow`. Its value is
+  `{ id, name, type, size }`: `upload` puts it into a page's file input, and `read_attachment(id)` reads it. **State:** `runTimeVariableSchema` (defaults only).
 - **In strings** (URLs, XPaths, values, code): `{{environment.q}}`, `{{runtime.page}}`, or bare `{{q}}`.
   Values are inserted as text, and objects as JSON.
 - **In `if` / `switch` conditions:** plain JavaScript with `environment` and `runtime` in scope,
@@ -93,6 +96,36 @@ cannot: judge a page, choose, read something odd, get past an unexpected screen.
   its own?" and pass the answer to `run_workflow` as `claudeCanChange`.
 - If no Claude is listening, an Ask Claude step fails at once. Use it for judgement, not for what a fixed step
   can do: it needs you to be there.
+
+## Ask step (ask the user)
+
+When the run needs the user mid-way (pick from a list, confirm before something that sends, submits or pays,
+type a value, give a file), use an `ask` step: the side panel shows a form in its chat (and a Chrome
+notification), the user answers, and the run goes on with the answer as runtime variables. No Claude is needed.
+
+```json
+{ "id": "pick", "stepName": "Choose jobs", "stepType": "ask", "nextStepId": null,
+  "action": { "title": "Chọn việc để nộp", "description": "Tick the jobs to apply to.",
+    "fields": [{ "type": "checklist", "name": "chosen", "label": "Jobs", "items": "{{runtime.matches}}",
+                 "columns": [{ "key": "title", "label": "Title" }, { "key": "company", "label": "Company" }, { "key": "score", "label": "Score" }],
+                 "linkKey": "url", "min": 0 }],
+    "timeoutMs": 1800000 } }
+```
+
+- Field types (each has `name`, `label?`, `description?`, `required?`): `checklist` (`items` — an array, or
+  `"{{var}}"` alone for a variable's array — `columns`, `titleKey?`, `linkKey?`, `checked?`, `min?`, `max?`;
+  answer: the ticked items), `choice` (`options` strings or `{ value, label }`, `multiple?`; answer: the value(s)),
+  `text` (`multiline?`, `placeholder?`), `number` (`min?`, `max?`), `confirm` (`screenshot: true` shows the
+  run's page; `required: true` means it must be yes; answer: true/false), `file` (answer: the file), `links`
+  (`items`, `titleKey`, `linkKey`: links to open, no answer).
+- Or `html` instead of `fields`: a self-contained page (inline CSS and scripts, no outside requests) that calls
+  `answer(value)`; an object's keys become the answers, anything else is `{ value }`.
+- `timeoutMs`: default 30 minutes, at most 2 hours; no answer in time fails the step. The user can also Stop.
+- **Before anything that sends, submits, applies or pays, always put an `ask` with a `confirm` field** and
+  branch on it with an `if` (`runtime.ok === true`).
+- **At run time**, while a run woke you: `resume_run({ runId, ask: { title, fields } })` shows the form now,
+  and the user's answer comes back to you as the next wake; then answer as usual. Never answer for the user;
+  `answer_ask` only passes on exactly what they told you in the chat.
 
 ## Writing robust steps
 

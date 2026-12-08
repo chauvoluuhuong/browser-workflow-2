@@ -17,6 +17,7 @@ const EDIT_SUGGESTIONS: Record<StepType, Key[]> = {
   manual: ['sug.automate'],
   download: ['sug.fileName', 'sug.otherFile'],
   agent: ['sug.otherQuestion'],
+  ask: ['sug.askOther'],
 };
 
 export function StepList({ steps, limit = TOP, workflow }: {

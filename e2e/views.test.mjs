@@ -3,7 +3,9 @@
 // extension's side panel (its page, in a tab of the same Chromium) work on the same proposals and runs:
 //   a proposal approved in the side panel → the widget's next read shows the saved workflow;
 //   "Fix with Claude" in the side panel → a waiting wait_for_user returns the request;
-//   a run with a download step shows the saved file in the widget.
+//   a run with a download step shows the saved file in the widget;
+//   Ask you: a run form's file input, a checklist answered in the side panel, a page answering with answer(), and a
+//   question Claude asks the user while a run woke it.
 // With BW2_SCREENSHOTS=<folder> it also saves screenshots of the widget and the panel (light and dark, en and vi).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -402,6 +404,120 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     }
     await tool('ui_set_language', { lang: 'en' });
     await panel.emulateMedia({ colorScheme: 'light' });
+  });
+
+  /** The side panel's chat (the ask card goes there). */
+  const panelChat = async () => {
+    const back = panel.locator('.panel-top').getByRole('button', { name: /^(Chat|Khung chat)$/ });
+    if (await back.count()) await back.click();
+  };
+  const runStatus = async (runId) => (await tool('show_run', { runId })).data.run?.status;
+  const JOBS = [
+    { title: 'Senior Node.js Engineer', company: 'Acme', score: 86, url: 'https://jobs.test/1' },
+    { title: 'Full Stack (TypeScript)', company: 'Beta', score: 78, url: 'https://jobs.test/2' },
+    { title: 'Backend Lead', company: 'Gamma', score: 71, url: 'https://jobs.test/3' },
+  ];
+
+  it('Ask you: a file input, a checklist answered in the side panel, and a page that answers with answer()', async () => {
+    const cv = join(home, 'cv.txt');
+    writeFileSync(cv, 'Senior Node.js CV');
+    // A proposal tested without saving (the free plan keeps 3 workflows).
+    const proposed = await tool('propose_workflow', { workflow: {
+      id: 'e2e-views-pick', name: 'Pick jobs', pageUrl: `${site.url}/upload`, description: 'Uploads the CV, then asks which jobs to keep',
+      environmentVariableSchema: { type: 'object', properties: { cv: { type: 'file', title: 'CV' }, jobs: { type: 'array', default: JOBS } }, required: ['cv'] },
+      steps: [
+        { id: 'up', stepType: 'executeXpathCommand', stepName: 'Upload the CV', action: { xpathSelector: '//input[@id="cv"]', command: 'upload', value: '{{cv}}' }, nextStepId: 'wait' },
+        { id: 'wait', stepType: 'executeXpathCommand', stepName: 'Wait for it', action: { xpathSelector: '//p[@id="got" and normalize-space() != ""]', command: 'waitFor', timeoutMs: 5000 }, nextStepId: 'pick' },
+        {
+          id: 'pick', stepType: 'ask', stepName: 'Choose jobs', nextStepId: 'sure',
+          action: { title: 'Chọn việc để nộp', description: 'Tick the jobs to apply to.', fields: [{ type: 'checklist', name: 'chosen', label: 'Jobs', items: '{{jobs}}', columns: [{ key: 'title' }, { key: 'company' }, { key: 'score' }], linkKey: 'url', min: 1 }] },
+        },
+        { id: 'sure', stepType: 'ask', stepName: 'How sure', nextStepId: 'out', action: { title: 'How sure are you?', html: '<p>Pick one</p><button id="five" onclick="answer({ sure: 5 })">Very sure</button>' } },
+        { id: 'out', stepType: 'extractData', stepName: 'Keep the chosen', action: { jsCode: "() => {{chosen}}.map((j) => ({ title: j.title, sure: {{sure}}, got: document.getElementById('got').textContent }))" }, nextStepId: null },
+      ],
+    } });
+    assert.equal(proposed.isError, false, proposed.text);
+    // The run form takes the file: in the chat, a path on this computer.
+    const form = await tool('ui_test_draft', { pendingId: proposed.data.pendingId });
+    assert.equal(form.data.view, 'runSetup');
+    await showInChat(form);
+    await until(async () => (await widgetText()).includes('CV'), 10_000, 'the run form');
+    assert.equal(await chat.frameLocator('#w').getByPlaceholder('Full path of the file on this computer').count(), 1);
+    await shot(chat, 'widget-runSetup-file-en-light');
+    const started = await tool('ui_test_draft', { pendingId: proposed.data.pendingId, variables: { cv: { path: cv } } });
+    assert.equal(started.data.view, 'run', started.text);
+    const runId = started.data.run.runId;
+    await until(async () => (await runStatus(runId)) === 'waiting_user', 60_000, 'the run to ask');
+    // The widget shows the form too.
+    await showInChat(await tool('show_run', { runId }));
+    await until(async () => (await widgetText()).includes('Chọn việc để nộp'), 10_000, 'the form in the widget');
+    const wt = await widgetText();
+    for (const s of ['The run asks you', 'Senior Node.js Engineer', 'Acme · 86', '0 of 3 chosen', 'Send']) assert.ok(wt.includes(s), s);
+    await shot(chat, 'widget-ask-checklist-en-light');
+    // The user answers in the side panel: Send with nothing ticked is refused there, then two jobs.
+    await panel.bringToFront();
+    await panelChat();
+    const card = panel.locator('.ask-card').last();
+    await until(async () => (await card.count()) > 0 && (await card.innerText()).includes('Chọn việc để nộp'), 15_000, 'the ask card in the panel');
+    await card.getByRole('button', { name: 'Send' }).click();
+    await until(async () => (await card.innerText()).includes('Choose at least 1.'), 5_000, 'the refusal');
+    await card.locator('label.ask-item', { hasText: 'Senior Node.js Engineer' }).locator('input').check();
+    await card.locator('label.ask-item', { hasText: 'Backend Lead' }).locator('input').check();
+    await until(async () => (await card.innerText()).includes('2 of 3 chosen'), 5_000, 'the count');
+    await shot(panel, 'panel-ask-checklist-en-light');
+    await card.getByRole('button', { name: 'Send' }).click();
+    // The next ask is a page: its button calls answer().
+    const page = panel.locator('.ask-card iframe').last();
+    await until(async () => (await page.count()) > 0 && (await panel.locator('.ask-card').last().innerText()).includes('How sure are you?'), 30_000, 'the html ask');
+    const five = panel.frameLocator('.ask-card iframe >> nth=-1').frameLocator('iframe').locator('#five');
+    await until(async () => (await five.count()) > 0, 10_000, 'the page drawn');
+    await shot(panel, 'panel-ask-html-en-light');
+    await five.click();
+    await until(async () => (await runStatus(runId)) === 'success', 60_000, 'the run to finish');
+    const data = await tool('show_run_data', { runId });
+    assert.deepEqual(data.data.rows, [
+      { title: 'Senior Node.js Engineer', sure: 5, got: 'cv.txt 17 Senior Node.js CV' },
+      { title: 'Backend Lead', sure: 5, got: 'cv.txt 17 Senior Node.js CV' },
+    ]);
+    // The run view lists what the user answered.
+    await showInChat(await tool('show_run', { runId }));
+    await until(async () => (await widgetText()).includes('You answered'), 10_000, 'the answers');
+    assert.match(await widgetText(), /Senior Node\.js Engineer, Backend Lead/);
+    await shot(chat, 'widget-run-answered-en-light');
+  });
+
+  it('Ask you from Claude: a run woken asks the user with resume_run, and their answer comes back as the next wake', async () => {
+    const proposed = await tool('propose_workflow', { workflow: {
+      id: 'e2e-views-judge', name: 'Judge the clip', pageUrl: `${site.url}/media`, description: 'Asks Claude, who asks the user',
+      steps: [
+        { id: 'judge', stepType: 'agent', stepName: 'Is it the clip?', action: { instruction: 'Is this the clip to keep?', answer: { keep: { type: 'boolean' } } }, nextStepId: 'read' },
+        { id: 'read', stepType: 'extractData', stepName: 'Read the links', action: { jsCode: "() => [{ keep: {{keep}} }]" }, nextStepId: null },
+      ],
+    } });
+    const started = await tool('ui_test_draft', { pendingId: proposed.data.pendingId, variables: {} });
+    const runId = started.data.run.runId;
+    const wake = await tool('wait_for_user', { minutes: 0.5 });
+    assert.match(wake.text, new RegExp(`^A run woke you: run ${runId}`));
+    const asked = await tool('resume_run', { runId, ask: { title: 'Keep this clip?', fields: [{ type: 'confirm', name: 'ok', label: 'Yes, keep it', screenshot: true }] } });
+    assert.equal(asked.isError, false, asked.text);
+    await until(async () => (await runStatus(runId)) === 'waiting_user', 30_000, 'the run to ask the user');
+    await panel.bringToFront();
+    await panelChat();
+    const card = panel.locator('.ask-card').last();
+    await until(async () => (await card.count()) > 0 && (await card.innerText()).includes('Keep this clip?'), 15_000, 'Claude\'s question in the panel');
+    assert.match(await card.innerText(), /Claude asks you/);
+    await until(async () => (await card.locator('.shot img').count()) > 0, 10_000, 'the page as it is now');
+    await shot(panel, 'panel-ask-from-claude-en-light');
+    await card.getByRole('checkbox', { name: 'Yes, keep it' }).check();
+    await card.getByRole('button', { name: 'Send' }).click();
+    const back = await tool('wait_for_user', { minutes: 0.5 });
+    assert.match(back.text, /You asked the user "Keep this clip\?" and they answered/);
+    assert.match(back.text, /"ok":true/);
+    await tool('wait_for_user', { minutes: 0.001 });
+    const done = await tool('resume_run', { runId, then: 'next', answer: { keep: true } });
+    assert.equal(done.isError, false, done.text);
+    await until(async () => (await runStatus(runId)) === 'success', 60_000, 'the run to finish');
+    assert.deepEqual((await tool('show_run_data', { runId })).data.rows, [{ keep: true }]);
   });
 });
 

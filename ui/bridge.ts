@@ -38,6 +38,11 @@ export interface Bridge {
   currentView?(): ViewPayload | undefined;
   /** The side panel only: the address of the extension's isolated page that draws a page Claude made (a ```html block). */
   frameUrl?(): string;
+  /**
+   * The side panel only: sends a file to the extension in pieces; answers an error text, or nothing when it arrived.
+   * `keep`: kept for the week (a run's file input, an ask's file field) instead of until a plugin read it.
+   */
+  attach?(ref: { id: string; name: string; type: string; size: number }, bytes: Uint8Array, keep?: boolean): Promise<string | undefined>;
   /** The side panel only: opens a page Claude made in a tab of its own. */
   openPreview?(html: string, title?: string): Promise<void>;
 }

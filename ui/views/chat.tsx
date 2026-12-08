@@ -81,7 +81,7 @@ export interface ChatBridge {
    */
   chatSend(text: string, mentions: Mention[], attachments?: AttachmentRef[]): Promise<{ delivered: boolean; fallback: boolean; filesSent?: boolean }>;
   /** Sends a file's bytes to the extension; answers an error text, or nothing when it arrived. */
-  attach?(ref: AttachmentRef, bytes: Uint8Array): Promise<string | undefined>;
+  attach?(ref: AttachmentRef, bytes: Uint8Array, keep?: boolean): Promise<string | undefined>;
   /** Keeps a screen the panel opened itself in the log; false when the extension keeps none. */
   chatShow?(tool: string, args: Record<string, unknown>, payload: unknown): Promise<boolean>;
   /** Whether the Claude listening reads files: undefined until the extension said. */
@@ -403,7 +403,7 @@ export function withChips(text: string, mentions: Mention[] = []): ComponentChil
   return out;
 }
 
-const statusKey = (s?: string) => (s && ['running', 'waiting_manual', 'waiting_agent', 'success', 'failure', 'stopped'].includes(s) ? (`status.${s}` as Key) : undefined);
+const statusKey = (s?: string) => (s && ['running', 'waiting_manual', 'waiting_agent', 'waiting_user', 'success', 'failure', 'stopped'].includes(s) ? (`status.${s}` as Key) : undefined);
 
 function mentionSub(m: Mention, t: T) {
   if (m.type === 'tab') return m.url?.replace(/^https?:\/\//, '');

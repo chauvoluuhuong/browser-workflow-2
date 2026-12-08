@@ -157,6 +157,29 @@ A workflow's *Ask Claude* step (`stepType: "agent"`), and by default any failed 
 - **Permission.** `run_workflow` takes `claudeCanChange?: boolean`, the user's answer to "During this run, may Claude
   change this workflow on its own?"; the workflow remembers it.
 
+### Ask the user (ask step)
+A workflow's *Ask* step (`stepType: "ask"`, `action` = `AskSpec`: `{ title, description?, fields? | html?, submitLabel?, timeoutMs? }`)
+pauses the run (status `waiting_user`, tab kept): the extension adds the run's card (a `show_run` view entry) to the
+side panel's chat, shows a Chrome notification, and sends `run.update` as usual. The run view draws the form
+(`AskField` types: checklist, choice, text, number, confirm, file, links) or the `html` page in the sandbox page,
+which answers by calling `answer(value)`.
+- **The answer.** The tools `ui_answer_ask` (the panel and the widget, when the user presses Send or Stop) and
+  `answer_ask` (Claude, only with what the user told it), through `tools.call`, both `{ runId, answer?, stop? }`
+  (`AnswerAskArgs`); in the widget a file field's `{ path }` goes to the extension first (`attachments.put`). The
+  extension checks it against the fields (a wrong one is refused with the reason) and it becomes the step's output
+  and runtime variables (one per field name). No answer by the step's time → the step fails (`ask_timeout`).
+- **At run time.** `resume_run` takes `ask: AskSpec` (`then` not needed): the run asks the user at once (synthetic
+  step `ask-user`), and the user's answer comes back to Claude as the next wake on the same step, with
+  `userAnswer` and `askTitle` in `WakeFields`. Such a wake does not count towards the 3-wake limit.
+- **Files.** A `file` input (`environmentVariableSchema` property `type: "file"`) and a `file` field hold an
+  `AttachmentRef`. The run form stores the file in the extension (`chat.attach` with `keep: true`: kept 7 days, not
+  deleted when read); Claude names a file by `{ path }` in `run_workflow` and the plugin sends it first with
+  `attachments.put` (512 KiB pieces, in order). `read_attachment` fetches a kept file with `attachments.read` the
+  first time. The `executeXpathCommand` command `upload` puts one into an `<input type=file>` (`value`: the input's
+  `{{variable}}`, an attachment id, or an absolute path for CDP `DOM.setFileInputFiles`).
+- **Older sides.** An older extension answers `answer_ask` and `attachments.put` with `unsupported` and refuses
+  `resume_run.ask`; an older plugin shows `waiting_user` as an unknown status.
+
 Chunk frame (host → extension only):
 ```json
 { "type": "chunk", "cid": "c12", "seq": 0, "last": false, "data": "{\"id\":\"h40\",\"type\":\"call\",…" }

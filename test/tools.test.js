@@ -16,7 +16,7 @@ const V1 = [
 ];
 const DROPPED = ['link_computer', 'ui_confirm_link', 'ui_new_bridge_token', 'browser_settings', 'ui_check_browser', 'ui_save_browser', 'ui_set_plan'];
 /** The tools v2 adds: the widget's proposal as it is now (approvals sync with the side panel), Show in folder and Log out; and resume_run (Ask Claude). */
-const ADDED = ['ui_proposal', 'ui_show_file', 'ui_sign_out', 'resume_run'];
+const ADDED = ['ui_proposal', 'ui_show_file', 'ui_sign_out', 'resume_run', 'answer_ask', 'ui_answer_ask'];
 const PAGE = ['list_pages', 'select_page', 'new_page', 'navigate_page', 'take_snapshot', 'take_screenshot', 'click', 'fill', 'press_key', 'evaluate_script', 'wait_for', 'list_console_messages', 'list_network_requests', 'get_network_request'];
 
 test('the workflow tools are v1\'s minus the dropped ones, plus the new ones', () => {
@@ -261,4 +261,25 @@ test('the skill has the Ask Claude step', () => {
   assert.match(skill, /\| `agent` \|/);
   assert.match(skill, /onErrorStepId/);
   assert.match(skill, /resume_run/);
+});
+
+// Ask the user: answer_ask passes the user's answer on; resume_run can carry an ask; the skill teaches the step.
+test('answer_ask and resume_run with ask go to the extension through tools.call, and show nothing', async () => {
+  const s = await panelServer('claude-ai', { toolAnswer: () => ({ text: 'ok', payload: {} }) });
+  await s.tool('answer_ask', { runId: 'run_1', answer: { chosen: [0, 2] } });
+  assert.deepEqual(s.calls.find((c) => c[0] === 'tools.call')[1], { name: 'answer_ask', args: { runId: 'run_1', answer: { chosen: [0, 2] } } });
+  const ask = { title: 'Which one?', fields: [{ type: 'choice', name: 'pick', options: ['a', 'b'] }] };
+  await s.tool('resume_run', { runId: 'run_1', ask });
+  assert.deepEqual(s.calls.filter((c) => c[0] === 'tools.call').at(-1)[1], { name: 'resume_run', args: { runId: 'run_1', ask } });
+  assert.equal(s.shows().length, 0);
+  await s.close();
+  const t = WORKFLOW_TOOLS.find((x) => x.name === 'answer_ask');
+  assert.equal(t.noUi, true);
+  assert.match(t.description, /never on your own/);
+  assert.match(INSTRUCTIONS, /use an Ask step \(stepType "ask"/);
+  const skill = readFileSync(new URL('../skills/browser-workflow/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /## Ask step \(ask the user\)/);
+  assert.match(skill, /\| `ask` \|/);
+  assert.match(skill, /upload/);
+  assert.match(skill, /type: "file"/);
 });

@@ -3,12 +3,14 @@ import type { AskClaudeEntry, BrowserConfig, FailureInfo, RunState, SavedFile, S
 import { askClaude, AskClaude, AsyncButton, Disclosure, Header, Icon, Note, Screenshot, StatusPill, useNav } from '../components.js';
 import { useI18n, type T } from '../i18n.js';
 import { DraftSave } from './importDraft.js';
+import { AskedList, AskForm, FileInput } from './ask.js';
 
 /** Localized one-line reason; falls back to the engine's raw message for unknown error types. `note`: Claude's, when it ended the run. */
 export function failureText(f: { errorType?: string; type?: string; target?: string; timeoutMs?: number; reason?: string; raw?: string }, t: T, note?: string) {
   const type = f.errorType ?? f.type;
   if (type === 'claude_unavailable') return t('err.claudeUnavailable');
   if (type === 'agent_timeout') return t('err.agentTimeout');
+  if (type === 'ask_timeout') return t('err.askTimeout');
   if (type === 'ended_by_claude') return t('err.endedByClaude', { note: note ?? f.reason ?? '' }).trim();
   const s = f.timeoutMs ? Math.round(f.timeoutMs / 1000) : undefined;
   if (type === 'cant_get_web_element_xpath' && f.target) return t('err.notFound', { target: f.target, s });
@@ -48,7 +50,7 @@ export function RunSetupView({ workflow: wf, draft, claudeCanChange, askClaudeCa
 }) {
   const nav = useNav();
   const { t } = useI18n();
-  const init = Object.fromEntries(wf.variables.map((v) => [v.name, v.default ?? (v.type === 'boolean' ? false : '')]));
+  const init = Object.fromEntries(wf.variables.map((v) => [v.name, v.type === 'file' ? undefined : v.default ?? (v.type === 'boolean' ? false : '')]));
   const [values, setValues] = useState<Record<string, unknown>>(init);
   const [touched, setTouched] = useState(false);
   const required = wf.variables.filter((v) => v.required);
@@ -62,7 +64,7 @@ export function RunSetupView({ workflow: wf, draft, claudeCanChange, askClaudeCa
   async function start() {
     setTouched(true);
     if (missing.length || unanswered) return;
-    const vars = Object.fromEntries(Object.entries(values).map(([k, v]) => {
+    const vars = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined).map(([k, v]) => {
       const f = wf.variables.find((x) => x.name === k);
       return [k, f?.type === 'number' && v !== '' ? Number(v) : v];
     }));
@@ -72,7 +74,15 @@ export function RunSetupView({ workflow: wf, draft, claudeCanChange, askClaudeCa
   }
 
   const field = (v: VariableField) =>
-    v.type === 'boolean' ? (
+    v.type === 'file' ? (
+      <div class="field">
+        <label for={`v-${v.name}`}>{v.title}{v.required ? '' : ` ${t('setupRun.optional')}`}</label>
+        {v.description && <span class="hint">{v.description}</span>}
+        <FileInput id={`v-${v.name}`} value={values[v.name]} invalid={touched && v.required && missing.includes(v)}
+          onChange={(x) => setValues((s) => ({ ...s, [v.name]: x }))} />
+        {touched && v.required && missing.includes(v) && <span class="err">{t('setupRun.required')}</span>}
+      </div>
+    ) : v.type === 'boolean' ? (
       <label class="check">
         <input type="checkbox" checked={!!values[v.name]} onChange={(e) => setValues({ ...values, [v.name]: (e.target as HTMLInputElement).checked })} />
         {v.title}
@@ -261,10 +271,10 @@ export function RunView({ run: initial }: { run: RunState }) {
   const [expanded, setExpanded] = useState(false);
   const reported = useRef<string>();
   // Only report runs that finish while this view watches them, not old runs opened from a list.
-  const wasLive = useRef(initial.status === 'running' || initial.status === 'waiting_manual' || initial.status === 'waiting_agent');
+  const wasLive = useRef(initial.status === 'running' || initial.status === 'waiting_manual' || initial.status === 'waiting_agent' || initial.status === 'waiting_user');
   useEffect(() => setRun(initial), [initial]);
 
-  const live = run.status === 'running' || run.status === 'waiting_manual' || run.status === 'waiting_agent';
+  const live = run.status === 'running' || run.status === 'waiting_manual' || run.status === 'waiting_agent' || run.status === 'waiting_user';
 
   // While the run is going, keep the view current. When the server announces changes (`live.url`), the
   // widget listens there. Each announcement carries the run's status and every step's state, so the
@@ -380,7 +390,8 @@ export function RunView({ run: initial }: { run: RunState }) {
         </div>
         <SavedFiles run={run} />
         <AllSteps run={run} />
-        <AskList run={run} />
+        <AskedList run={run} />
+      <AskList run={run} />
         <AskClaude
           key={run.runId}
           heading={t('ask.runTitle')}
@@ -416,7 +427,8 @@ export function RunView({ run: initial }: { run: RunState }) {
           </div>
         </div>
         <AllSteps run={run} />
-        <AskList run={run} />
+        <AskedList run={run} />
+      <AskList run={run} />
         <div class="actions"><AsyncButton primary={!run.draft} onClick={again}>{t(run.draft ? 'draft.testAgain' : 'run.runAgain')}</AsyncButton></div>
         {save}
       </div>
@@ -445,11 +457,13 @@ export function RunView({ run: initial }: { run: RunState }) {
           ? t('run.waitingClaudeAfter', { name: run.agent.failedStepName, question: run.agent.question })
           : t('run.waitingClaude', { question: run.agent.question })}</Note>
       )}
+      {run.status === 'waiting_user' && run.ask && <AskForm key={`${run.runId}-${run.ask.stepId}-${run.ask.untilMs}`} run={run} onRun={setRun} />}
       <div class="list">
         {rows[0]?.i > 0 && <div class="row is-pending"><span class="num" /><span class="muted">{t('run.earlier', { n: rows[0].i })}</span></div>}
         {rows.map(({ s, i }) => <StepRow s={s} index={i} runId={run.runId} isStopAfter={s.stepId === run.stopAfterStepId} />)}
         {!expanded && rows.length < run.steps.length && <button class="more" onClick={() => setExpanded(true)}>{t('common.showAll', { n: run.steps.length })}</button>}
       </div>
+      <AskedList run={run} />
       <AskList run={run} />
       <div class="actions">
         {run.manual ? (
@@ -457,7 +471,7 @@ export function RunView({ run: initial }: { run: RunState }) {
             <AsyncButton ghost onClick={() => act('ui_stop_run')}>{t('run.stop')}</AsyncButton>
             <AsyncButton primary onClick={() => act('ui_resume_manual')}>{t('run.resume')}</AsyncButton>
           </>
-        ) : (
+        ) : run.status === 'waiting_user' && run.ask ? null : (
           <AsyncButton onClick={() => act('ui_stop_run')}>{t('run.stopRun')}</AsyncButton>
         )}
       </div>
@@ -494,6 +508,7 @@ export function FailureView({ run, inspecting }: { run: RunState; inspecting?: b
       </div>
       {f.hasScreenshot && <Screenshot runId={run.runId} stepId={f.stepId} alt={t('fail.shotAlt', { n: f.stepIndex + 1 })} />}
       <AllSteps run={run} />
+      <AskedList run={run} />
       <AskList run={run} />
       <Disclosure label={t('common.details')}>
         <dl class="kv">

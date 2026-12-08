@@ -124,3 +124,40 @@ test('folders older than 7 days are deleted', () => {
   assert.equal(existsSync(path.join(dir, 'old')), false);
   assert.equal(existsSync(path.join(dir, 'new')), true);
 });
+
+// Files as run inputs: a path Claude names goes to the extension; a file the run form kept is fetched on first read.
+test('withFileRefs saves a { path } value here and sends it to the extension in order', async () => {
+  const dir = tmp();
+  const src = path.join(tmp(), 'CV.pdf');
+  const bytes = Buffer.alloc(1_200_000, 7);
+  writeFileSync(src, bytes);
+  const { withFileRefs, PIECE_PUT } = await import('../src/attachments.js');
+  const got = [];
+  const link = { async call(method, params) { got.push({ method, params }); return { ok: true }; } };
+  const out = await withFileRefs(link, { cv: { path: src }, keywords: 'node', other: { id: 'x', name: 'a' } }, { dir });
+  assert.equal(out.keywords, 'node');
+  assert.deepEqual(out.other, { id: 'x', name: 'a' });
+  assert.equal(out.cv.name, 'CV.pdf');
+  assert.equal(out.cv.type, 'application/pdf');
+  assert.equal(out.cv.size, bytes.length);
+  assert.ok(existsSync(out.cv.path));
+  assert.deepEqual(got.map((g) => [g.method, g.params.offset, g.params.last]), [['attachments.put', 0, false], ['attachments.put', PIECE_PUT, false], ['attachments.put', 2 * PIECE_PUT, true]]);
+  assert.equal(Buffer.concat(got.map((g) => Buffer.from(g.params.data, 'base64'))).length, bytes.length);
+  // read_attachment reads it from here.
+  const r = await readAttachment({ id: out.cv.id }, { dir });
+  assert.match(r.content[0].text, /"CV\.pdf"/);
+  await assert.rejects(withFileRefs(link, { cv: { path: 'relative/file.pdf' } }, { dir }), /must be absolute/);
+  await assert.rejects(withFileRefs(link, { cv: { path: '/no/such/file.pdf' } }, { dir }), /No file at/);
+});
+
+test('fetchAttachment saves a file the extension keeps (the run form\'s), once', async () => {
+  const dir = tmp();
+  const { fetchAttachment } = await import('../src/attachments.js');
+  const ext = extensionWith({ f1: { name: 'cv.txt', type: 'text/plain', bytes: Buffer.from('Node.js, TypeScript, 8 years') } }, 5);
+  const saved = await fetchAttachment(ext, 'f1', { dir });
+  assert.equal(readFileSync(saved.path, 'utf8'), 'Node.js, TypeScript, 8 years');
+  const n = ext.calls.length;
+  await fetchAttachment(ext, 'f1', { dir });
+  assert.equal(ext.calls.length, n);
+  await assert.rejects(fetchAttachment(ext, 'nope', { dir }), /No such attachment/);
+});
