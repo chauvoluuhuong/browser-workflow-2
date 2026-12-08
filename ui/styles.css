@@ -281,7 +281,8 @@ button.ev-link:hover { color: var(--fg); text-decoration: underline; }
 .composer .add-file { width: 38px; height: 38px; border: 1px solid var(--line-2); border-radius: var(--radius); }
 .composer .add-file:disabled { opacity: .5; cursor: default; }
 .tools { align-items: center; }
-.tools-hint { font-size: 11.5px; color: var(--fg-3); margin-left: auto; text-align: right; min-width: 0; }
+.tools-hint { font-size: 11.5px; color: var(--fg-3); margin-left: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools .tool { flex: none; white-space: nowrap; }
 .warn-text { color: var(--warn); }
 .drop { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 2px dashed var(--accent); border-radius: var(--radius); pointer-events: none; }
 .drop div { font-weight: 600; color: var(--accent); }
