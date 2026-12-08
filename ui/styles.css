@@ -366,3 +366,7 @@ fieldset.choices { border: 0; padding: 0; margin: 0; gap: 6px; min-width: 0; }
 .ask-item .row-sub { white-space: normal; overflow-wrap: anywhere; }
 .bad-text { color: var(--bad); font-size: 13px; }
 .row-title.clamp-wrap, .row-sub.clamp-wrap { white-space: normal; overflow: visible; }
+
+/* What Claude did on the pages during a wait (the run's details). */
+.actions-log { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.actions-log li.bad { color: var(--bad); }

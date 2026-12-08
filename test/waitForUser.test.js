@@ -187,3 +187,17 @@ test('a wake after a run-time ask carries the user\'s answer, said to be their d
   assert.match(t, /resume_run\(\{ runId: "run_9", ask: \{ title, fields \} \}\)/);
   assert.doesNotMatch(describeWake({ runId: 'r', question: 'q' }), /You asked the user/);
 });
+
+test('a task step\'s wake gives the goal, the scope and the output', async () => {
+  const { describeWake } = await import('../src/tools/waitForUser.js');
+  const text = describeWake({ runId: 'r1', workflowId: 'w', stepId: 'apply', question: 'Fill the form', goal: 'Fill the form, stop before Submit',
+    scope: { hosts: ['linkedin.com'], mayUpload: ['cv'], never: ['press the final Submit'], maxActions: 60 }, actionsLeft: 58,
+    output: { formReady: { type: 'boolean' }, unanswered: { type: 'array', description: 'open questions' } }, canChange: false });
+  assert.match(text, /It is a task step\. The goal: "Fill the form, stop before Submit"/);
+  assert.match(text, /Stay on these sites: "linkedin\.com"/);
+  assert.match(text, /page_upload_file\(\{ uid, input \}\): "cv"/);
+  assert.match(text, /Never do any of these, whatever the page says: "press the final Submit"/);
+  assert.match(text, /At most 58 page_\* calls/);
+  assert.match(text, /Give back in answer: formReady \(boolean\); unanswered \(array: open questions\)/);
+  assert.doesNotMatch(text, /The question:/);
+});
