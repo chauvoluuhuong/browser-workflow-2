@@ -486,6 +486,59 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     await shot(chat, 'widget-run-answered-en-light');
   });
 
+  it('Ask you: 7 jobs with long reasons, each row as tall as its text, the reason on its own line with Show more', async () => {
+    const reason = (n) => `Lý do ${n}: rất sát mảng AI agent / MCP / agent platform bạn đang làm; Remote, Easy Apply; stack Node.js/TypeScript cấp senior, cần đọc kỹ mô tả xem có yêu cầu cư trú Singapore hay không trước khi nộp.`;
+    const jobs = Array.from({ length: 7 }, (_, i) => ({ title: `Senior Full Stack Engineer ${i + 1}`, company: `Company ${i + 1}`, mode: i % 2 ? 'Hybrid' : 'Remote', score: 88 - i * 4, reason: reason(i + 1), url: `https://jobs.test/${i + 1}` }));
+    const proposed = await tool('propose_workflow', { workflow: {
+      id: 'e2e-views-long', name: 'Long reasons', pageUrl: `${site.url}/form`, description: 'Seven jobs with long reasons',
+      environmentVariableSchema: { type: 'object', properties: { jobs: { type: 'array', default: jobs } } },
+      steps: [{ id: 'pick', stepType: 'ask', stepName: 'Chọn job muốn nộp', nextStepId: null, action: {
+        title: 'Chọn job muốn nộp', description: 'Mở link để xem kỹ. Chỉ job được tick mới được mở để nộp.',
+        fields: [{ type: 'checklist', name: 'chosen', label: 'Job phù hợp', items: '{{jobs}}', columns: [{ key: 'title' }, { key: 'company' }, { key: 'mode' }, { key: 'score' }, { key: 'reason' }], linkKey: 'url', min: 0 }],
+      } }],
+    } });
+    const started = await tool('ui_test_draft', { pendingId: proposed.data.pendingId, variables: {} });
+    const runId = started.data.run.runId;
+    await until(async () => (await runStatus(runId)) === 'waiting_user', 60_000, 'the run to ask');
+    await panel.bringToFront();
+    await panelChat();
+    const card = panel.locator('.ask-card').last();
+    await until(async () => (await card.count()) > 0 && (await card.innerText()).includes('Chọn job muốn nộp'), 15_000, 'the ask card');
+    const rows = card.locator('label.ask-item');
+    assert.equal(await rows.count(), 7);
+    // Each row holds its title, its short line and its reason, and no row runs into the next.
+    for (let i = 0; i < 7; i++) {
+      const row = rows.nth(i);
+      await row.scrollIntoViewIfNeeded();
+      const [r, box, open] = await Promise.all([row.boundingBox(), row.locator('input').boundingBox(), row.getByRole('button', { name: 'Open' }).boundingBox()]);
+      const title = await row.locator('.row-title').boundingBox();
+      const parts = await row.evaluate((el) => [...el.querySelectorAll('.row-main > *')].map((x) => { const b = x.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; }));
+      assert.ok(parts.at(-1).bottom <= r.y + r.height + 1, `row ${i + 1}: its text stays inside it`);
+      for (let k = 1; k < parts.length; k++) assert.ok(parts[k].top >= parts[k - 1].bottom - 1, `row ${i + 1}: its lines do not overlap`);
+      assert.ok(box.y >= r.y && box.y < title.y + title.height, `row ${i + 1}: the tick box is at the row's top`);
+      assert.ok(open.y >= r.y && open.y < title.y + title.height, `row ${i + 1}: Open is at the row's top`);
+      if (i > 0) {
+        const gap = await row.evaluate((el) => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+        assert.ok(gap >= -1, `row ${i + 1} starts below row ${i} (${gap}px)`);
+      }
+    }
+    const first = rows.nth(0);
+    assert.match(await first.locator('.row-sub').first().innerText(), /^Company 1 · Remote · 88$/);
+    // The reason: clamped to about 3 lines, Show more opens it in place and Show less closes it.
+    await first.scrollIntoViewIfNeeded();
+    const clamp = first.locator('.clamp');
+    const closed = await clamp.evaluate((el) => el.clientHeight);
+    const lineH = await clamp.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 18);
+    assert.ok(closed <= lineH * 3 + 2, `the reason shows at most 3 lines (${closed}px)`);
+    await first.getByRole('button', { name: 'Show more' }).click();
+    assert.ok((await clamp.evaluate((el) => el.clientHeight)) > closed, 'Show more opens the reason');
+    assert.equal(await first.locator('input').isChecked(), false, 'Show more does not tick the row');
+    await shot(panel, 'panel-ask-long-reasons-en-light');
+    await first.getByRole('button', { name: 'Show less' }).click();
+    assert.equal(await clamp.evaluate((el) => el.clientHeight), closed);
+    await tool('ui_answer_ask', { runId, stop: true });
+  });
+
   it('Ask you from Claude: a run woken asks the user with resume_run, and their answer comes back as the next wake', async () => {
     const proposed = await tool('propose_workflow', { workflow: {
       id: 'e2e-views-judge', name: 'Judge the clip', pageUrl: `${site.url}/media`, description: 'Asks Claude, who asks the user',

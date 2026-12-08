@@ -5,7 +5,7 @@
 // A file field takes a file in the side panel (kept by the extension) and a path on this computer in the chat.
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AskedEntry, AskFieldView, AskState, FileRef, RunState, ViewPayload } from '../types.js';
-import { AsyncButton, Icon, Note, Screenshot, useNav } from '../components.js';
+import { AsyncButton, Clamp, Icon, Note, Screenshot, useNav } from '../components.js';
 import { useI18n, type T } from '../i18n.js';
 import { PAGE_MAX_H } from '../markdown.js';
 
@@ -14,6 +14,8 @@ const FILE_MAX = 20 * 1024 * 1024;
 const newId = () => `f${(crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 30)}`;
 
 type Values = Record<string, unknown>;
+/** A checklist value longer than this gets a line of its own. */
+const LONG = 40;
 
 /** A checklist / links item's cell: `key` of an object, or the item itself. */
 const cell = (item: unknown, key?: string): string => {
@@ -131,13 +133,17 @@ function Checklist({ f, value, onChange }: { f: AskFieldView; value: number[]; o
       <div class="list ask-list">
         {items.map((item, i) => {
           const link = f.linkKey ? safeLink(cell(item, f.linkKey)) : undefined;
-          const sub = rest.map((k) => cell(item, k)).filter(Boolean).join(' · ');
+          const vals = rest.map((k) => cell(item, k)).filter(Boolean);
+          // Short values (company, work type, score) on one line; a long one (a reason) on its own line, clamped.
+          const short = vals.filter((v) => v.length <= LONG).join(' · ');
+          const long = vals.filter((v) => v.length > LONG);
           return (
             <label class={`row ask-item${on.has(i) ? ' on' : ''}`}>
               <input type="checkbox" checked={on.has(i)} onChange={() => toggle(i)} />
               <span class="row-main">
                 <span class="row-title wrap">{cell(item, tk) || t('form.item', { n: i + 1 })}</span>
-                {sub && <span class="row-sub wrap">{sub}</span>}
+                {short && <span class="row-sub wrap">{short}</span>}
+                {long.map((v) => <Clamp class="row-sub">{v}</Clamp>)}
               </span>
               {link && <button type="button" class="link" onClick={(e) => { e.preventDefault(); void nav.bridge.openLink(link); }}>{t('form.open')}</button>}
             </label>
@@ -295,7 +301,7 @@ export function AskForm({ run, onRun }: { run: RunState; onRun: (r: RunState) =>
       <div class="stack" style="gap:2px">
         <div class="section-label">{Icon.ask()}{ask.fromClaude ? t('form.fromClaude') : t('form.asks')}</div>
         <div class="row-title wrap ask-title">{ask.title}</div>
-        {ask.description && <div class="muted wrap">{ask.description}</div>}
+        {ask.description && <Clamp class="muted">{ask.description}</Clamp>}
       </div>
       {ask.html
         ? <AskPage html={ask.html} onAnswer={(v) => void give({ answer: v && typeof v === 'object' && !Array.isArray(v) ? v : { value: v } })} />
@@ -353,7 +359,7 @@ export function AskedList({ run }: { run: RunState }) {
             {icon}
             <div class="row-main">
               <span class="row-title wrap">{a.title}</span>
-              <span class={`row-sub wrap${a.state === 'failed' ? ' bad' : ''}`}>{outcome}</span>
+              <Clamp class={`row-sub${a.state === 'failed' ? ' bad' : ''}`}>{outcome}</Clamp>
             </div>
           </div>
         );

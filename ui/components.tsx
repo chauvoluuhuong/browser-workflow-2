@@ -1,5 +1,5 @@
 import { createContext } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { Bridge, SendResult } from './bridge.js';
 import type { RunStatus, StepType, ViewPayload, LangPref } from './types.js';
@@ -262,6 +262,35 @@ export function AskClaude({ message, context, placeholder, suggestions = [], lab
         />
         <AsyncButton primary={!heading} disabled={!text.trim() && !allowEmpty} onClick={send}>{Icon.sparkle()}{label ?? t('ask.button')}</AsyncButton>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Long text kept short: at most `lines` lines (an ellipsis for plain text, a fade for formatted content), with
+ * Show more / Show less in place when it does not fit. `block`: the children are formatted blocks (Markdown).
+ */
+export function Clamp({ children, lines = 3, block, class: cls = '' }: { children: ComponentChildren; lines?: number; block?: boolean; class?: string }) {
+  const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    const check = () => setOver(el.scrollHeight > el.clientHeight + 2);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, children]);
+  return (
+    <div class={`clamp-wrap ${cls}`}>
+      <div ref={box} class={`clamp${block ? ' block' : ''}${open ? ' open' : ''}${over && !open ? ' over' : ''}`} style={{ '--clamp-lines': String(lines) }}>{children}</div>
+      {(over || open) && (
+        <button type="button" class="link clamp-more" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(!open); }}>{t(open ? 'common.less' : 'common.more')}</button>
+      )}
     </div>
   );
 }

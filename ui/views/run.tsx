@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AskClaudeEntry, BrowserConfig, FailureInfo, RunState, SavedFile, StepProgress, VariableField, WorkflowDetail, ViewPayload } from '../types.js';
-import { askClaude, AskClaude, AsyncButton, Disclosure, Header, Icon, Note, Screenshot, StatusPill, useNav } from '../components.js';
+import { askClaude, AskClaude, AsyncButton, Clamp, Disclosure, Header, Icon, Note, Screenshot, StatusPill, useNav } from '../components.js';
 import { useI18n, type T } from '../i18n.js';
 import { DraftSave } from './importDraft.js';
 import { AskedList, AskForm, FileInput } from './ask.js';
@@ -211,7 +211,7 @@ function AskRow({ a }: { a: AskClaudeEntry }) {
     a.state === 'waiting' ? <span class="row-sub">{t('ask.waiting')}</span> :
     a.state === 'stopped' ? <span class="row-sub">{t('ask.stopped')}</span> :
     a.state === 'failed' ? <span class="row-sub bad">{failureText({ errorType: a.errorType }, t, a.note) || a.note}</span> :
-    <span class="row-sub">{a.note || t('ask.answered')}</span>;
+    <Clamp class="row-sub">{a.note || t('ask.answered')}</Clamp>;
   const values = a.answer && Object.keys(a.answer).length
     ? Object.entries(a.answer).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(' · ')
     : '';
@@ -224,9 +224,9 @@ function AskRow({ a }: { a: AskClaudeEntry }) {
       {icon}
       <div class="row-main">
         {a.failedStepName && <span class="row-sub">{t('ask.after', { name: a.failedStepName })}</span>}
-        <span class="row-title wrap">{a.question}</span>
+        <Clamp class="row-title">{a.question}</Clamp>
         {outcome}
-        {values && <span class="row-sub mono">{values}</span>}
+        {values && <Clamp class="row-sub mono">{values}</Clamp>}
       </div>
     </div>
   );
@@ -453,9 +453,9 @@ export function RunView({ run: initial }: { run: RunState }) {
       </div>
       {run.manual && <Note kind="warn">{t('run.manual', { instruction: run.manual.instruction })}</Note>}
       {run.status === 'waiting_agent' && run.agent && (
-        <Note kind="warn">{run.agent.failedStepName
+        <Note kind="warn"><Clamp>{run.agent.failedStepName
           ? t('run.waitingClaudeAfter', { name: run.agent.failedStepName, question: run.agent.question })
-          : t('run.waitingClaude', { question: run.agent.question })}</Note>
+          : t('run.waitingClaude', { question: run.agent.question })}</Clamp></Note>
       )}
       {run.status === 'waiting_user' && run.ask && <AskForm key={`${run.runId}-${run.ask.stepId}-${run.ask.untilMs}`} run={run} onRun={setRun} />}
       <div class="list">
@@ -504,7 +504,7 @@ export function FailureView({ run, inspecting }: { run: RunState; inspecting?: b
       <Header title={f.stepIndex >= 0 ? t('fail.title', { n: f.stepIndex + 1, total: run.steps.length }) : t('fail.askTitle')} sub={`${run.workflowName} · ${run.version === 0 ? t('draft.testing') : `v${run.version}`}`} right={<StatusPill status="failure" />} />
       <div class="stack" style="gap:4px">
         <div class="row-title">{f.stepName}</div>
-        <div style="color:var(--bad);font-size:13px">{reason}</div>
+        <Clamp class="bad-text">{reason}</Clamp>
       </div>
       {f.hasScreenshot && <Screenshot runId={run.runId} stepId={f.stepId} alt={t('fail.shotAlt', { n: f.stepIndex + 1 })} />}
       <AllSteps run={run} />
