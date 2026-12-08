@@ -256,6 +256,36 @@ svg.is-bad { color: var(--bad); }
 button.ev-link { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; cursor: pointer; }
 button.ev-link:hover { color: var(--fg); text-decoration: underline; }
 
+/* The panel as a chat: the greeting card, the start box, files (in the composer and in your messages), the drop overlay. */
+.w.chat { position: relative; }
+.greet { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; flex: none; }
+.sugg { display: flex; flex-wrap: wrap; gap: 6px; }
+.sugg .s { border: 1px solid var(--line-2); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; color: var(--fg-2); background: transparent; cursor: pointer; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sugg .s:hover { color: var(--fg); border-color: var(--fg-3); }
+.start { flex: none; border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.start .steps-ol b { color: var(--fg); font-weight: 600; }
+.atts { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg.me .atts { margin-bottom: 4px; justify-content: flex-end; }
+.att { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 4px 6px 4px 5px; background: var(--bg); max-width: 100%; min-width: 0; white-space: normal; }
+.att.bad { border-color: var(--bad); }
+.att-ic { width: 24px; height: 28px; border-radius: 3px; font-size: 9px; font-weight: 700; display: grid; place-items: center; flex: none; background: var(--bg-3); color: var(--fg-2); }
+.att-ic.pdf { background: var(--bad-bg); color: var(--bad); }
+.att-ic.img { background: var(--ok-bg); color: var(--ok); }
+.att-ic.json { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.att-main { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.att-name { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.att-sub { font-size: 11.5px; color: var(--fg-2); }
+.att.bad .att-sub { color: var(--bad); }
+.att-x { border: 0; background: transparent; color: var(--fg-3); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.att-x:hover { color: var(--fg); }
+.composer .add-file { width: 38px; height: 38px; border: 1px solid var(--line-2); border-radius: var(--radius); }
+.composer .add-file:disabled { opacity: .5; cursor: default; }
+.tools { align-items: center; }
+.tools-hint { font-size: 11.5px; color: var(--fg-3); margin-left: auto; text-align: right; min-width: 0; }
+.warn-text { color: var(--warn); }
+.drop { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 82%, transparent); border: 2px dashed var(--accent); border-radius: var(--radius); pointer-events: none; }
+.drop div { font-weight: 600; color: var(--accent); }
+
 /* Claude's answers: Markdown (ui/markdown.tsx), sized for a 360 px panel. */
 .md { min-width: 0; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }

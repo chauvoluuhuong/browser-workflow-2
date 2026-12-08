@@ -14,6 +14,8 @@ export interface Nav {
   /** Replace the current view (e.g. after an action completes). */
   replace(p: ViewPayload): void;
   back(): void;
+  /** Back to the bottom of the stack (the side panel's chat); missing in a widget without one. */
+  home?(): void;
   canBack: boolean;
   /** Call a tool and show the view it returns. */
   open(tool: string, args?: Record<string, unknown>, mode?: 'push' | 'replace' | 'reset'): Promise<void>;
@@ -47,6 +49,8 @@ export const Icon = {
   skip: () => I(<path d="M4 8h8" />),
   alert: () => I(<><path d="M8 2.5l6 11H2z" /><path d="M8 7v2.5M8 11.6v.1" /></>),
   upload: () => I(<path d="M8 11V3M4.5 6.5L8 3l3.5 3.5M3 13h10" />),
+  plus: () => I(<path d="M8 3v10M3 8h10" />),
+  person: () => I(<><circle cx="8" cy="5.5" r="2.5" /><path d="M3 13.5c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" /></>),
   play: () => I(<path d="M5 3.5v9l7-4.5z" />),
   sparkle: () => I(<path d="M8 2.5l1.3 3.2 3.2 1.3-3.2 1.3L8 11.5 6.7 8.3 3.5 7l3.2-1.3zM12.5 11l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" />),
   back: () => I(<path d="M10 4L6 8l4 4" />, 14),

@@ -113,8 +113,9 @@ Files the user drops on the side panel's composer, or picks with ＋, go with th
   pieces of 512 KiB (base64 `data`), in order; the panel makes the `id` (letters, digits, `-`, `_`). The service
   worker keeps the bytes in its own IndexedDB database `bw-attachments` → `{ ok }` (`{ ok: false, error }` when
   too large or out of order). `chat.send` then takes `attachments: AttachmentRef[]` (`{ id, name, type, size }`);
-  the log's `you` entry keeps them (no bytes). `chat.state` answers `attachments: true` when the chat's Claude can
-  take files (its `hello` listed `attachments`), so the panel can say so before sending.
+  the log's `you` entry keeps them (no bytes). `chat.state` and the `chat.update` event's `data` carry
+  `attachments: true` when the chat's Claude can take files (its `hello` listed `attachments`), so the panel can
+  say so before sending; `chat.send` answers `filesSent: false` when the files stayed behind.
 - **To Claude.** The `user.action` kind `chat` carries `attachments` only `to` a client whose `hello` listed
   `"attachments"` in `features`; to any other it goes without them.
 - **Plugin ← extension.** `attachments.read { id, offset? }` →
