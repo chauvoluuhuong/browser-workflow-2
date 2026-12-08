@@ -9,7 +9,7 @@ export type LangPref = Lang | 'auto';
 
 export type StepType =
   | 'navigate' | 'delay' | 'executeXpathCommand' | 'javascript'
-  | 'extractData' | 'if' | 'switch' | 'manual' | 'download' | 'agent';
+  | 'extractData' | 'if' | 'switch' | 'manual' | 'download' | 'agent' | 'ask';
 
 /** A file a download step saved (or is saving) into the user's Downloads. */
 export interface SavedFile {
@@ -40,14 +40,83 @@ export interface StepSummary {
 export interface VariableField {
   name: string;
   title: string;
-  type: 'string' | 'number' | 'boolean';
+  /** `file`: the run form takes a file (its value is a FileRef). */
+  type: 'string' | 'number' | 'boolean' | 'file';
   required: boolean;
   default?: string | number | boolean;
   description?: string;
 }
 
-/** `waiting_agent`: an Ask Claude step waits for Claude's answer (resume_run). */
-export type RunStatus = 'running' | 'waiting_manual' | 'waiting_agent' | 'success' | 'failure' | 'stopped';
+/** `waiting_agent`: an Ask Claude step waits for Claude's answer (resume_run). `waiting_user`: an Ask step waits for the user (answer_ask). */
+export type RunStatus = 'running' | 'waiting_manual' | 'waiting_agent' | 'waiting_user' | 'success' | 'failure' | 'stopped';
+
+/** A file the user gave (a run's file input, a file field of an ask): kept by the extension. */
+export interface FileRef {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  /** Where the plugin saved it on this computer, when it did. */
+  path?: string;
+}
+
+/**
+ * One field of an ask's form, as the run view draws it (its `{{variables}}` filled in, `items` / `options` resolved
+ * to arrays). The protocol's AskField (src/shared/protocol.ts) describes each type.
+ */
+export interface AskFieldView {
+  type: 'checklist' | 'choice' | 'text' | 'number' | 'confirm' | 'file' | 'links';
+  name: string;
+  label?: string;
+  description?: string;
+  required?: boolean;
+  default?: unknown;
+  items?: unknown[];
+  columns?: { key: string; label?: string }[];
+  titleKey?: string;
+  linkKey?: string;
+  checked?: boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: { value: string; label?: string }[];
+  multiple?: boolean;
+  multiline?: boolean;
+  placeholder?: string;
+  maxLength?: number;
+  screenshot?: boolean;
+  accept?: string;
+}
+
+/** The run waits for the user (status waiting_user): what it asks. */
+export interface AskState {
+  /** The Ask step, or 'ask-user' for one Claude asked at run time. */
+  stepId: string;
+  stepName: string;
+  title: string;
+  description?: string;
+  fields?: AskFieldView[];
+  html?: string;
+  submitLabel?: string;
+  untilMs: number;
+  /** Claude asked it while the run woke it (its answer goes back to Claude). */
+  fromClaude?: boolean;
+  /** The run's page was captured when it started asking (a confirm field shows it: ui_get_screenshot with stepId). */
+  hasScreenshot?: boolean;
+}
+
+/** One time a run asked the user (RunState.asked), oldest first. */
+export interface AskedEntry {
+  stepId: string;
+  stepName: string;
+  title: string;
+  state: 'waiting' | 'ok' | 'failed' | 'stopped';
+  errorType?: string;
+  /** The user's answer (name → value), when they answered. */
+  answer?: Record<string, unknown>;
+  fields?: AskFieldView[];
+  fromClaude?: boolean;
+}
 
 export interface WorkflowSummary {
   id: string;
@@ -114,6 +183,10 @@ export interface RunState {
    * of it. `state` waiting / ok (answered) / failed (`errorType`: claude_unavailable, agent_timeout, ended_by_claude).
    */
   asks?: AskClaudeEntry[];
+  /** The run waits for the user (status waiting_user): the form to draw. */
+  ask?: AskState;
+  /** Each time this run asked the user, with their answer. */
+  asked?: AskedEntry[];
   /** The user allowed Claude to change this workflow on its own during this run. */
   claudeCanChange?: boolean;
   result?: { rows: number };

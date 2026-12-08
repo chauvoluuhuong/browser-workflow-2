@@ -16,7 +16,7 @@ const V1 = [
 ];
 const DROPPED = ['link_computer', 'ui_confirm_link', 'ui_new_bridge_token', 'browser_settings', 'ui_check_browser', 'ui_save_browser', 'ui_set_plan'];
 /** The tools v2 adds: the widget's proposal as it is now (approvals sync with the side panel), Show in folder and Log out; and resume_run (Ask Claude). */
-const ADDED = ['ui_proposal', 'ui_show_file', 'ui_sign_out', 'resume_run', 'answer_ask'];
+const ADDED = ['ui_proposal', 'ui_show_file', 'ui_sign_out', 'resume_run', 'answer_ask', 'ui_answer_ask'];
 const PAGE = ['list_pages', 'select_page', 'new_page', 'navigate_page', 'take_snapshot', 'take_screenshot', 'click', 'fill', 'press_key', 'evaluate_script', 'wait_for', 'list_console_messages', 'list_network_requests', 'get_network_request'];
 
 test('the workflow tools are v1\'s minus the dropped ones, plus the new ones', () => {

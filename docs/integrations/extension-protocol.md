@@ -163,8 +163,9 @@ pauses the run (status `waiting_user`, tab kept): the extension adds the run's c
 side panel's chat, shows a Chrome notification, and sends `run.update` as usual. The run view draws the form
 (`AskField` types: checklist, choice, text, number, confirm, file, links) or the `html` page in the sandbox page,
 which answers by calling `answer(value)`.
-- **The answer.** The tool `answer_ask` (through `tools.call`): `{ runId, answer?, stop? }` (`AnswerAskArgs`): from the
-  panel and the widget when the user presses Submit or Stop, and from Claude only with what the user told it. The
+- **The answer.** The tools `ui_answer_ask` (the panel and the widget, when the user presses Send or Stop) and
+  `answer_ask` (Claude, only with what the user told it), through `tools.call`, both `{ runId, answer?, stop? }`
+  (`AnswerAskArgs`); in the widget a file field's `{ path }` goes to the extension first (`attachments.put`). The
   extension checks it against the fields (a wrong one is refused with the reason) and it becomes the step's output
   and runtime variables (one per field name). No answer by the step's time → the step fails (`ask_timeout`).
 - **At run time.** `resume_run` takes `ask: AskSpec` (`then` not needed): the run asks the user at once (synthetic

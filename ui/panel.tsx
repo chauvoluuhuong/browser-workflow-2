@@ -33,7 +33,7 @@ export type PanelMessage =
   | { bw: 'chat.log' }
   | { bw: 'chat.mentions'; query: string }
   | { bw: 'chat.send'; text: string; mentions: Mention[]; attachments?: AttachmentRef[] }
-  | { bw: 'chat.attach'; id: string; name: string; type: string; size: number; offset: number; data: string; last: boolean }
+  | { bw: 'chat.attach'; id: string; name: string; type: string; size: number; offset: number; data: string; last: boolean; keep?: boolean }
   | { bw: 'chat.view'; tool: string; args: Record<string, unknown>; payload?: unknown };
 /** The service worker → open side panels. */
 export interface PanelEvent { bw: 'event'; name: string; data: any }
@@ -155,12 +155,12 @@ export class PanelBridge implements Bridge, ChatBridge {
     return this.files;
   }
 
-  /** Sends a file in pieces; answers an error text, or nothing when it arrived. */
-  async attach(ref: AttachmentRef, bytes: Uint8Array): Promise<string | undefined> {
+  /** Sends a file in pieces; answers an error text, or nothing when it arrived. `keep`: kept for the week (a run's input). */
+  async attach(ref: AttachmentRef, bytes: Uint8Array, keep = false): Promise<string | undefined> {
     for (let offset = 0; ; offset += ATTACH_PIECE) {
       const piece = bytes.subarray(offset, offset + ATTACH_PIECE);
       const last = offset + ATTACH_PIECE >= bytes.length;
-      const r = await this.ask({ bw: 'chat.attach', ...ref, offset, data: toBase64(piece), last });
+      const r = await this.ask({ bw: 'chat.attach', ...ref, offset, data: toBase64(piece), last, ...(keep ? { keep } : {}) });
       if (!r) return 'Browser Workflow did not take the file: reload the side panel and try again.';
       if (!r.ok) return String(r.error ?? 'The file could not be added.');
       if (last) return undefined;

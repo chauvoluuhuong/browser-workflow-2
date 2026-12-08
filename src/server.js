@@ -216,6 +216,7 @@ export const WORKFLOW_TOOLS = [
   { name: 'ui_discard_change', title: 'Discard change', description: `Discard a proposed change.${WIDGET_ONLY}`, input: { pendingId: z.string() }, appOnly: true },
   { name: 'ui_restore_version', title: 'Restore version', description: `Restore an older version.${WIDGET_ONLY}`, input: { id: z.string(), version: z.number() }, appOnly: true },
   { name: 'ui_resume_manual', title: 'Resume run', description: `Resume after a manual step.${WIDGET_ONLY}`, input: { runId: z.string() }, appOnly: true },
+  { name: 'ui_answer_ask', title: 'Answer', description: `Give the user's answer to a run that asks them (or stop it).${WIDGET_ONLY}`, input: { runId: z.string(), answer: z.any().optional(), stop: z.boolean().optional() }, appOnly: true },
   { name: 'ui_stop_run', title: 'Stop run', description: `Stop a run.${WIDGET_ONLY}`, input: { runId: z.string() }, appOnly: true, destructive: true },
   { name: 'ui_get_screenshot', title: 'Get screenshot', description: `A step screenshot for the widget.${WIDGET_ONLY}`, input: { runId: z.string(), stepId: z.string() }, appOnly: true, readOnly: true },
   { name: 'ui_set_language', title: 'Set language', description: `Widget language.${WIDGET_ONLY}`, input: { lang: z.enum(['auto', 'en', 'vi']) }, appOnly: true },
@@ -364,7 +365,8 @@ export function createServer(link) {
       try {
         let a = t.name === 'get_step_schema' ? { ...(args ?? {}), guide: guide() } : (args ?? {});
         // A file input Claude names by its path ({ path }): the file goes to the extension first, the run gets its ref.
-        if (t.name === 'run_workflow' && a.variables) a = { ...a, variables: await withFileRefs(link, a.variables) };
+        if ((t.name === 'run_workflow' || t.name === 'ui_test_draft') && a.variables) a = { ...a, variables: await withFileRefs(link, a.variables) };
+        if (t.name === 'ui_answer_ask' && a.answer && typeof a.answer === 'object') a = { ...a, answer: await withFileRefs(link, a.answer) };
         const r = await link.call('tools.call', { name: t.name, args: a }, 10 * 60_000);
         const s = server.server;
         const widgets = showsWidgets({ capabilities: s.getClientCapabilities?.(), name: s.getClientVersion?.()?.name });
