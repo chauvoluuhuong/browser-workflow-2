@@ -105,6 +105,19 @@ or `claude://code/new?q=…`); the user presses Send. From then on:
   service worker adds a view entry `{ at, from: "event", text: "", view }` to the log, as `claude.show` does. The
   panel sends it after running a tool itself (a suggestion such as "List workflows", or the import card of a
   workflow file the user dropped), so the card stays in the chat when the panel opens again.
+- **Stop, and the run going** (additive, 2026-12-08). `chat.state` and the `chat.update` event's `data` carry
+  `run: { runId, workflowName, status } | null`, the run going now (`ChatRun`); the service worker sends
+  `chat.update` whenever a run's status changes. The panel's composer turns its Send button into Stop while the
+  chat's Claude is `working` or a run goes, and nothing is typed. `{ bw: "chat.stop" }` → `{ ok, run?, claude }`:
+  the run going is stopped (`runs.stop`, `run` is its id), and when the chat's Claude was working (or a task step
+  waited for it) it gets a `user.action` `{ kind: "stop", text, runId? }` (`claude: true`); until that Claude
+  says `listening` again (its next `wait_for_user`), or 10 minutes pass, its page actions (`inspect.*` that act)
+  answer `failed` with "The user pressed Stop…". An older extension does not answer `chat.stop`: the panel stops
+  the run with `ui_stop_run`.
+- **An answer typed while an ask waits.** While a run is `waiting_user`, a `chat.send` message goes to Claude with
+  `ask: { runId, title, html?, fields: [{ name, type, label?, items?, options? }] }` (`ChatAsk`: a checklist's items
+  as one line each, in order; a choice's option values). The plugin's `wait_for_user` text tells Claude to answer
+  it with `answer_ask` only when the user's message does, with exactly their choices.
 
 ### Attachments
 Files the user drops on the side panel's composer, or picks with ＋, go with the next chat message (at most 5,

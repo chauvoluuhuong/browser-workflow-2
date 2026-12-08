@@ -201,3 +201,26 @@ test('a task step\'s wake gives the goal, the scope and the output', async () =>
   assert.match(text, /Give back in answer: formReady \(boolean\); unanswered \(array: open questions\)/);
   assert.doesNotMatch(text, /The question:/);
 });
+
+test('Stop in the side panel: Claude stops, starts nothing, and keeps listening', () => {
+  const t = describeAction({ kind: 'stop', text: 'The user pressed Stop in the side panel.', runId: 'r9' });
+  assert.match(t, /pressed Stop/);
+  assert.match(t, /run r9 is stopped/);
+  assert.match(t, /start nothing else/);
+  assert.match(t, /wait_for_user/);
+});
+
+test('a chat message while an ask waits: what it asks, and answer_ask only with what the user wrote', () => {
+  const t = describeAction({
+    kind: 'chat', text: 'nộp job 1 và 3',
+    ask: { runId: 'r1', title: 'Chọn việc để nộp', fields: [{ name: 'jobs', type: 'checklist', label: 'Việc', items: ['Dev · Acme', 'QA · Beta', 'PM · Gamma'] }, { name: 'ok', type: 'confirm' }] },
+  });
+  assert.match(t, /nộp job 1 và 3/);
+  assert.match(t, /Run r1 waits for the user's answer to "Chọn việc để nộp"/);
+  assert.match(t, /jobs \(checklist, "Việc"\): items 1\. Dev · Acme; 2\. QA · Beta; 3\. PM · Gamma/);
+  assert.match(t, /answer_ask\(\{ runId: "r1", answer \}\)/);
+  assert.match(t, /item 1 above is index 0/);
+  assert.match(t, /leave the ask to them/);
+  // No ask: nothing about it.
+  assert.doesNotMatch(describeAction({ kind: 'chat', text: 'hi' }), /answer_ask/);
+});

@@ -35,6 +35,8 @@ export interface Mention {
 export type RemoteState = 'none' | 'listening' | 'working' | 'idle' | 'connected';
 /** What the panel shows: `opening` is the panel's own, from Use with Claude until Claude listens. */
 export type ChatState = RemoteState | 'opening';
+/** The run going now (the extension's `chat.state` / `chat.update`): the composer's Send becomes Stop. */
+export interface ChatRun { runId: string; workflowName: string; status: string }
 
 /**
  * A card in the log (the extension writes it from proposal.update and finished run.update): a proposal (Review
@@ -89,6 +91,10 @@ export interface ChatBridge {
   chatShow?(tool: string, args: Record<string, unknown>, payload: unknown): Promise<boolean>;
   /** Whether the Claude listening reads files: undefined until the extension said. */
   claudeReadsFiles?(): boolean | undefined;
+  /** The run going now: `null` none; `undefined` the extension does not say (an older one). */
+  chatRun?(): ChatRun | null | undefined;
+  /** Stop: ends the run going and tells the chat's Claude to stop; `undefined` from an older extension. */
+  chatStop?(): Promise<{ run?: string; claude: boolean } | undefined>;
   mentions(query: string): Promise<Candidates | undefined>;
   onEvent(name: string, cb: (data: any) => void): () => void;
 }
@@ -144,7 +150,15 @@ export interface Chat {
   send(text: string, mentions: Mention[], attachments?: AttachmentRef[]): Promise<{ filesLeft: boolean }>;
   /** Opens a screen as a card in the log (a full screen when the extension keeps no log). */
   show(tool: string, args: Record<string, unknown>): Promise<void>;
+  /** The run going now (not ended), if the extension says. */
+  run?: ChatRun;
+  /** Claude works on a message, or a run goes: the composer's button is Stop while nothing is typed. */
+  busy: boolean;
+  /** Stop: the run going ends and Claude is told to stop. */
+  stop(): Promise<void>;
 }
+
+const ENDED = new Set(['success', 'failure', 'stopped']);
 
 export function useChat(nav: Nav): Chat {
   const { t } = useI18n();
@@ -189,7 +203,17 @@ export function useChat(nav: Nav): Chat {
 
   const known = remote.state !== undefined;
   const state: ChatState = opening ? 'opening' : remote.state ?? 'none';
+  const r = bridge?.chatRun?.();
+  const run = r && !ENDED.has(r.status) ? r : undefined;
   return {
+    run,
+    busy: state === 'working' || !!run,
+    async stop() {
+      const done = await bridge?.chatStop?.().catch(() => undefined);
+      // An older extension knows no Stop: the run still ends.
+      if (done === undefined && run) await nav.bridge.call('ui_stop_run', { runId: run.runId }).catch(() => undefined);
+      await look();
+    },
     bridge,
     state,
     known,
@@ -438,7 +462,7 @@ function atQuery(root: HTMLElement | null) {
 
 interface Pending { ref: AttachmentRef; state: 'up' | 'ok' | 'bad'; error?: string }
 
-function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adder: { current?: (files: File[]) => void } }) {
+function Composer({ enabled, chat, adder, onSent }: { enabled: boolean; chat: Chat; adder: { current?: (files: File[]) => void }; onSent?: () => void }) {
   const { t } = useI18n();
   const ed = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -449,6 +473,9 @@ function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adde
   const chipSeq = useRef(0);
   const [empty, setEmpty] = useState(true);
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  /** Stop was pressed: says so until the next message. */
+  const [stopped, setStopped] = useState(false);
   const [pick, setPick] = useState<{ query: string; cands?: Candidates; on: number } | null>(null);
   /** The `@` the user closed the picker on (Esc): not opened again for it. */
   const dismissed = useRef<{ node: Node; start: number } | null>(null);
@@ -593,6 +620,8 @@ function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adde
     setSending(true);
     try {
       const r = await chat.send(text, mentions, ready.map((f) => f.ref));
+      setStopped(false);
+      onSent?.();
       if (ed.current) ed.current.textContent = '';
       chips.current.clear();
       setEmpty(true);
@@ -601,6 +630,17 @@ function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adde
       setNote(r.filesLeft ? t('chat.filesNotSent') : undefined);
     } finally {
       setSending(false);
+    }
+  };
+
+  const stop = async () => {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      await chat.stop();
+      setStopped(true);
+    } finally {
+      setStopping(false);
     }
   };
 
@@ -662,6 +702,7 @@ function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adde
   const readsFiles = chat.bridge?.claudeReadsFiles?.();
   return (
     <div class="composer-wrap">
+      <BusyLine chat={chat} enabled={enabled} stopped={stopped} />
       {files.length > 0 && (
         <div class="atts">
           {files.map((f) => (
@@ -720,12 +761,71 @@ function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adde
           onPaste={onPaste}
           onBlur={() => setTimeout(() => setPick(null), 150)}
         />
-        <button class="btn primary" disabled={!enabled || (empty && !ready.length) || sending || uploading} onClick={() => void send()}>{t('chat.send')}</button>
+        {chat.busy && empty && !ready.length && !sending ? (
+          <button class="btn stop" disabled={stopping} onClick={() => void stop()} title={busyText(chat, t, enabled)}>{t('chat.stop')}</button>
+        ) : (
+          <button class="btn primary" disabled={!enabled || (empty && !ready.length) || sending || uploading} onClick={() => void send()}>{t('chat.send')}</button>
+        )}
       </div>
       <div class="tools">
         <button class={`tool${pick ? ' on' : ''}`} disabled={!enabled} onMouseDown={(e) => e.preventDefault()} onClick={mention}>@ {t('chat.mention')}</button>
         <span class="tools-hint">{t('chat.filesHint')}</span>
       </div>
+    </div>
+  );
+}
+
+/** What Stop does now, in a line (the Stop button's title and the line above the composer). */
+function busyText(chat: Chat, t: T, enabled: boolean): string {
+  const run = chat.run;
+  if (run?.status === 'waiting_user') return t(enabled ? 'chat.busyAsk' : 'chat.busyAskCard', { name: run.workflowName });
+  if (run) return t(chat.state === 'working' || run.status === 'waiting_agent' ? 'chat.busyRunClaude' : 'chat.busyRun', { name: run.workflowName });
+  return t('chat.busyClaude');
+}
+
+/** Above the composer while something goes: what, and what Stop does. */
+function BusyLine({ chat, enabled, stopped }: { chat: Chat; enabled: boolean; stopped?: boolean }) {
+  const { t } = useI18n();
+  if (stopped && !chat.busy) return <div class="busy-line" role="status">{t('chat.stopped')}</div>;
+  if (!chat.busy) return null;
+  return (
+    <div class="busy-line" role="status">
+      <Dot kind={chat.run?.status === 'waiting_user' ? 'warn' : 'run'} pulse={chat.run?.status !== 'waiting_user'} />
+      <span>{busyText(chat, t, enabled)}</span>
+    </div>
+  );
+}
+
+/**
+ * The composer under every screen opened over the chat (a run, its form, a workflow, an ask): the user can
+ * always write to Claude instead of using the screen. After a message it goes back to the chat for the answer.
+ */
+export function ComposerDock() {
+  const nav = useNav();
+  const chat = useChat(nav);
+  const adder = useRef<(files: File[]) => void>();
+  if (!chat.bridge) return null;
+  return (
+    <div class="w composer-dock">
+      {chat.known && !chat.canSend ? (
+        <>
+          {chat.busy && <StopLine chat={chat} />}
+          <StartBox chat={chat} />
+        </>
+      ) : <Composer enabled={chat.canSend} chat={chat} adder={adder} onSent={() => nav.home?.()} />}
+    </div>
+  );
+}
+
+/** No Claude to write to, but a run goes: still a way to stop it. */
+function StopLine({ chat }: { chat: Chat }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div class="busy-line" role="status">
+      <Dot kind="run" pulse />
+      <span class="row-main">{busyText(chat, t, false)}</span>
+      <button class="btn stop" disabled={busy} onClick={async () => { setBusy(true); try { await chat.stop(); } finally { setBusy(false); } }}>{t('chat.stop')}</button>
     </div>
   );
 }
@@ -944,7 +1044,12 @@ export function ChatView() {
         <button class="icon-btn" aria-label={t('panel.account')} title={t('panel.account')} onClick={() => nav.open('show_account', {}, 'push')}>{Icon.person()}</button>
       </div>
       <Log chat={chat} />
-      {chat.known && !chat.canSend ? <StartBox chat={chat} /> : <Composer enabled={chat.canSend} chat={chat} adder={adder} />}
+      {chat.known && !chat.canSend ? (
+        <>
+          {chat.busy && <StopLine chat={chat} />}
+          <StartBox chat={chat} />
+        </>
+      ) : <Composer enabled={chat.canSend} chat={chat} adder={adder} />}
       {over && chat.canSend && <div class="drop" aria-hidden="true"><div>{t('chat.drop')}</div></div>}
     </div>
   );

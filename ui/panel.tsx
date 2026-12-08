@@ -21,7 +21,7 @@ import { Icon } from './components.js';
 import { useI18n } from './i18n.js';
 import type { ViewPayload } from './types.js';
 import { pendingOf, Widget } from './widget.js';
-import { CHAT_VIEW, isChat, type AttachmentRef, type Candidates, type ChatBridge, type ChatEntry, type Mention, type RemoteState } from './views/chat.js';
+import { CHAT_VIEW, ComposerDock, isChat, type AttachmentRef, type ChatRun, type Candidates, type ChatBridge, type ChatEntry, type Mention, type RemoteState } from './views/chat.js';
 
 declare const chrome: any;
 
@@ -30,6 +30,7 @@ export type PanelMessage =
   | { bw: 'tools.call'; name: string; args: Record<string, unknown> }
   | { bw: 'user.action'; action: UserAction }
   | { bw: 'chat.state' }
+  | { bw: 'chat.stop' }
   | { bw: 'chat.log' }
   | { bw: 'chat.mentions'; query: string }
   | { bw: 'chat.send'; text: string; mentions: Mention[]; attachments?: AttachmentRef[] }
@@ -50,6 +51,13 @@ export interface UserAction {
   silent?: boolean;
   /** `kind: "chat"`: what the user named with `@`. */
   mentions?: Mention[];
+}
+
+/** The run going, as the service worker sends it. */
+function runOf(r: any): ChatRun | null {
+  return r && typeof r === 'object' && typeof r.runId === 'string'
+    ? { runId: r.runId, workflowName: String(r.workflowName ?? ''), status: String(r.status ?? '') }
+    : null;
 }
 
 /** A piece of a file the panel sends to the service worker (bytes; base64 makes it a third larger). */
@@ -79,6 +87,8 @@ export class PanelBridge implements Bridge, ChatBridge {
   private current?: ViewPayload;
   /** Whether the chat's Claude reads files (`chat.state`'s `attachments`): undefined until it said. */
   private files?: boolean;
+  /** The run going now (`null`: none; `undefined`: the extension did not say). */
+  private run: ChatRun | null | undefined;
   /** Context given just before a message goes with it (askClaude sends the two one after the other). */
   private context?: string;
   private contextTimer?: ReturnType<typeof setTimeout>;
@@ -148,11 +158,22 @@ export class PanelBridge implements Bridge, ChatBridge {
   async chatState(): Promise<RemoteState | undefined> {
     const r = await this.ask({ bw: 'chat.state' });
     if (r && typeof r.attachments === 'boolean') this.files = r.attachments;
+    if (r && 'run' in r) this.run = runOf(r.run);
     return ['none', 'listening', 'working', 'idle', 'connected'].includes(r?.state) ? r.state : undefined;
   }
 
   claudeReadsFiles() {
     return this.files;
+  }
+
+  chatRun() {
+    return this.run;
+  }
+
+  /** Stop: the run going ends and the chat's Claude is told to stop; `undefined` from an older extension. */
+  async chatStop(): Promise<{ run?: string; claude: boolean } | undefined> {
+    const r = await this.ask({ bw: 'chat.stop' });
+    return r && typeof r === 'object' && 'claude' in r ? { ...(r.run ? { run: String(r.run) } : {}), claude: !!r.claude } : undefined;
   }
 
   /** Sends a file in pieces; answers an error text, or nothing when it arrived. `keep`: kept for the week (a run's input). */
@@ -208,6 +229,8 @@ export class PanelBridge implements Bridge, ChatBridge {
       if (m?.bw !== 'event' || m.name !== name) return;
       // The chat's Claude changed: whether it reads files comes with the state.
       if (name === 'chat.update' && typeof m.data?.attachments === 'boolean') this.files = m.data.attachments;
+      // The run going (the composer's Stop) comes with it too.
+      if (name === 'chat.update' && m.data && 'run' in m.data) this.run = runOf(m.data.run);
       cb(m.data);
     };
     this.runtime.onMessage.addListener(fn);
@@ -273,7 +296,14 @@ function PanelTop({ nav, current }: { nav: Nav; current?: ViewPayload }) {
 /** Draws the side panel into `root`. */
 export function mountPanel(root: HTMLElement, bridge: Bridge = new PanelBridge()) {
   render(
-    <Widget bridge={bridge} root={CHAT_VIEW} start={{ tool: 'list_workflows' }} top={(nav, current) => <PanelTop nav={nav} current={current} />} />,
+    <Widget
+      bridge={bridge}
+      root={CHAT_VIEW}
+      start={{ tool: 'list_workflows' }}
+      top={(nav, current) => <PanelTop nav={nav} current={current} />}
+      // The composer never goes away: every screen over the chat keeps it at the bottom.
+      bottom={(_nav, current) => (isChat(current) ? null : <ComposerDock />)}
+    />,
     root,
   );
 }

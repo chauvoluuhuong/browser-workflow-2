@@ -279,6 +279,24 @@ export interface ResumeRunArgs {
   ask?: AskSpec;
 }
 
+/** The ask a run waits on, short, sent with the user's chat message (`user.action` `ask`). */
+export interface ChatAsk {
+  runId: string;
+  title: string;
+  /** The title is HTML. */
+  html?: boolean;
+  fields: Array<{
+    name: string; type: string; label?: string;
+    /** A checklist's items, one line each, in order (answer with their indexes). */
+    items?: string[];
+    /** A choice's option values. */
+    options?: string[];
+  }>;
+}
+
+/** The run going now, in `chat.state` / `chat.update` for the side panel's composer (`null`: none). */
+export interface ChatRun { runId: string; workflowName: string; status: string }
+
 export interface Events {
   /** A run changed (each step, the end). */
   'run.update': { runId: string; workflowId: string; status: RunStatus };
@@ -298,6 +316,11 @@ export interface Events {
     mentions?: Mention[];
     /** `kind: "chat"`: the files sent with the message; only to a plugin whose hello listed `attachments`. */
     attachments?: AttachmentRef[];
+    /**
+     * `kind: "chat"` while a run waits for the user's answer (an `ask` step): what it asks, so Claude can answer it
+     * with `answer_ask` when the user's message does (only with what they wrote). `kind: "stop"` is the user's Stop.
+     */
+    ask?: ChatAsk;
   } & Partial<WakeFields>;
   /** A proposal (import, draft, change) appeared or was decided, in the chat or the side panel. */
   'proposal.update': {
