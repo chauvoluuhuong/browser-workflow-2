@@ -1,9 +1,11 @@
-// The side panel's Claude chat (Use with Claude; docs/integrations/extension-protocol.md → "The side-panel chat").
-//   ClaudeStrip  on Home, above the workflows: no Claude (Use with Claude / Use Claude Code instead / Copy the
-//                prompt), waiting for Claude after the button opened it, or one line "Claude is listening" + Chat.
-//   ChatView     the Claude screen: the log (you / Claude / event cards / screens Claude showed), the status, the
-//                composer with the `@` picker (workflows, recent runs, open tabs) whose picks are chips sent with the
-//                message.
+// The side panel's Claude chat (docs/integrations/extension-protocol.md → "The side-panel chat"). The panel opens
+// into it: every screen is a card in it.
+//   ChatView     the header (Browser Workflow, what Claude is doing, Account), the greeting card (the workflows, the
+//                last run, suggestions that open their cards here), the log (you / Claude / event cards / screens
+//                Claude or the panel showed), and the composer: the `@` picker (workflows, recent runs, open tabs)
+//                whose picks are chips, and files (＋ or dropped on the panel) sent with the message. With no Claude
+//                listening, the composer is one button, Start with Claude (the Claude chat, or Claude Code: the
+//                choice is kept), and the steps while it opens.
 // Panel only: the chat widget never shows it. Your messages are drawn as text, with chips. Claude's answers are
 // Markdown, cleaned before they are drawn (../markdown.tsx); a page Claude made is drawn in the extension's
 // isolated page. A screen Claude showed (`view`) is the same view as in the Claude chat, drawn in a card.
@@ -12,7 +14,7 @@ import type { ComponentChildren } from 'preact';
 import type { Bridge } from '../bridge.js';
 import { copyText, Markdown } from '../markdown.js';
 import { Widget } from '../widget.js';
-import type { ViewPayload } from '../types.js';
+import type { ViewPayload, WorkflowSummary } from '../types.js';
 import { Icon, useNav, type Nav } from '../components.js';
 import { useI18n, type Key, type T } from '../i18n.js';
 
@@ -47,11 +49,20 @@ export interface ChatViewEntry {
   payload?: Record<string, unknown>;
 }
 
+/** A file sent with a message (the protocol's `AttachmentRef`): its bytes went to the extension before. */
+export interface AttachmentRef {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
 export interface ChatEntry {
   at: string | number;
   from: 'you' | 'claude' | 'event';
   text: string;
   mentions?: Mention[];
+  attachments?: AttachmentRef[];
   card?: ChatCard;
   view?: ChatViewEntry;
   /** The panel's own note (an older extension keeps no log): shown as a warning. */
@@ -64,8 +75,17 @@ export interface Candidates { workflows: Mention[]; runs: Mention[]; tabs: Menti
 export interface ChatBridge {
   chatState(): Promise<RemoteState | undefined>;
   chatLog(): Promise<ChatEntry[] | undefined>;
-  /** `fallback`: the extension knew no `chat.send`, so the message went as a `user.action` (kind chat). */
-  chatSend(text: string, mentions: Mention[]): Promise<{ delivered: boolean; fallback: boolean }>;
+  /**
+   * `fallback`: the extension knew no `chat.send`, so the message went as a `user.action` (kind chat).
+   * `filesSent: false`: the files stayed behind (the Claude listening cannot read them).
+   */
+  chatSend(text: string, mentions: Mention[], attachments?: AttachmentRef[]): Promise<{ delivered: boolean; fallback: boolean; filesSent?: boolean }>;
+  /** Sends a file's bytes to the extension; answers an error text, or nothing when it arrived. */
+  attach?(ref: AttachmentRef, bytes: Uint8Array): Promise<string | undefined>;
+  /** Keeps a screen the panel opened itself in the log; false when the extension keeps none. */
+  chatShow?(tool: string, args: Record<string, unknown>, payload: unknown): Promise<boolean>;
+  /** Whether the Claude listening reads files: undefined until the extension said. */
+  claudeReadsFiles?(): boolean | undefined;
   mentions(query: string): Promise<Candidates | undefined>;
   onEvent(name: string, cb: (data: any) => void): () => void;
 }
@@ -73,7 +93,7 @@ export interface ChatBridge {
 export const chatOf = (b: Bridge): ChatBridge | undefined =>
   b.surface === 'panel' && typeof (b as any).chatState === 'function' ? (b as unknown as ChatBridge) : undefined;
 
-/** The panel's chat screen: not a tool's view, opened by the strip's Chat button. */
+/** The panel's chat screen: not a tool's view; the panel's first screen, under every other one. */
 export const CHAT_VIEW = { view: 'chat' } as unknown as ViewPayload;
 export const isChat = (p?: ViewPayload) => (p as { view?: string } | undefined)?.view === 'chat';
 
@@ -85,6 +105,15 @@ export const NOTHING_OPENED_MS = 10_000;
 /** When Use with Claude was pressed (0: not waiting), and the log an older extension does not keep. */
 const store = { openedAt: 0, local: [] as ChatEntry[], subs: new Set<() => void>() };
 const bump = () => store.subs.forEach((f) => f());
+
+/** Where Start with Claude opens Claude: the Claude chat unless the user switched to Claude Code (kept). */
+const START_KEY = 'bw.startWith';
+export function startWith(): 'chat' | 'code' {
+  try { return localStorage.getItem(START_KEY) === 'code' ? 'code' : 'chat'; } catch { return 'chat'; }
+}
+function keepStartWith(where: 'chat' | 'code') {
+  try { localStorage.setItem(START_KEY, where); } catch { /* not kept: the chat next time */ }
+}
 
 /** The app's links (the desktop app's own: the prompt filled in, not sent). */
 export function claudeLink(where: 'chat' | 'code', prompt: string) {
@@ -111,7 +140,10 @@ export interface Chat {
   canSend: boolean;
   open(where: 'chat' | 'code'): void;
   copy(): Promise<void>;
-  send(text: string, mentions: Mention[]): Promise<void>;
+  /** Answers whether files the message had stayed behind (the Claude listening cannot read them). */
+  send(text: string, mentions: Mention[], attachments?: AttachmentRef[]): Promise<{ filesLeft: boolean }>;
+  /** Opens a screen as a card in the log (a full screen when the extension keeps no log). */
+  show(tool: string, args: Record<string, unknown>): Promise<void>;
 }
 
 export function useChat(nav: Nav): Chat {
@@ -171,9 +203,9 @@ export function useChat(nav: Nav): Chat {
       bump();
     },
     copy: () => copyText(t('chat.prompt')),
-    async send(text, mentions) {
-      if (!bridge) return;
-      const r = await bridge.chatSend(text, mentions);
+    async send(text, mentions, attachments = []) {
+      if (!bridge) return { filesLeft: false };
+      const r = await bridge.chatSend(text, mentions, attachments);
       if (r.fallback) {
         // An older extension keeps no log: the panel keeps what was sent until it closes.
         store.local = [...store.local, { at: Date.now(), from: 'you', text, mentions }];
@@ -182,6 +214,14 @@ export function useChat(nav: Nav): Chat {
       } else {
         await look();
       }
+      return { filesLeft: attachments.length > 0 && (r.fallback || r.filesSent === false) };
+    },
+    async show(tool, args) {
+      const r = await nav.bridge.call<ViewPayload>(tool, args);
+      const p = r.payload as ViewPayload | undefined;
+      if (!p || typeof p !== 'object' || !('view' in p)) return;
+      if (bridge?.chatShow && (await bridge.chatShow(tool, args, p).catch(() => false))) await look();
+      else await nav.push(p);
     },
   };
 }
@@ -206,26 +246,14 @@ function CopyLink({ chat, button }: { chat: Chat; button?: boolean }) {
 
 const ext = () => Icon.sparkle();
 
-/** Home's strip: what Claude is doing, and how to start it. */
-export function ClaudeStrip({ nav }: { nav: Nav }) {
+/** In place of the composer while no Claude listens: Start with Claude, and the steps while Claude opens. */
+function StartBox({ chat }: { chat: Chat }) {
   const { t } = useI18n();
-  const chat = useChat(nav);
-  if (!chat.bridge) return null;
-  const toChat = () => nav.push(CHAT_VIEW);
-  const s = chat.state;
-  if (s === 'listening' || s === 'working' || s === 'connected') {
-    const text = s === 'listening' ? t('chat.liveListening') : s === 'working' ? t('chat.liveWorking') : t('chat.liveConnected');
+  const [where, setWhere] = useState(startWith);
+  const other = where === 'chat' ? 'code' : 'chat';
+  if (chat.state === 'opening') {
     return (
-      <div class="strip live" role="status">
-        <Dot kind={s === 'working' ? 'run' : 'ok'} pulse={s === 'working'} />
-        <span class="strip-sub">{text}</span>
-        <button class="btn sm primary" onClick={toChat}>{t('chat.chat')}</button>
-      </div>
-    );
-  }
-  if (s === 'opening') {
-    return (
-      <div class="strip" role="status">
+      <div class="start" role="status">
         <div class="strip-top"><Dot kind="run" pulse /><span class="strip-title">{t('chat.waitingTitle')}</span></div>
         <ol class="steps-ol">
           <li>{t('chat.step1')}</li>
@@ -235,24 +263,85 @@ export function ClaudeStrip({ nav }: { nav: Nav }) {
         <div class="strip-sub">{t('chat.warnNote')}</div>
         {chat.nothingOpened && <div class="strip-sub strong">{t('chat.nothingOpened')}</div>}
         <div class="strip-links">
-          <button class="link" onClick={() => chat.open('chat')}>{t('chat.openAgain')}</button>
+          <button class="link" onClick={() => chat.open(where)}>{t('chat.openAgain')}</button>
           <CopyLink chat={chat} />
         </div>
       </div>
     );
   }
   return (
-    <div class="strip">
-      <div class="strip-top"><Dot /><span class="strip-title">{s === 'idle' ? t('chat.idleTitle') : t('chat.noneTitle')}</span></div>
-      <div class="strip-sub">{t('chat.noneSub')}</div>
-      <button class="btn primary block" onClick={() => chat.open('chat')}>{ext()}{t('chat.use')}</button>
-      <div class="strip-links">
-        <button class="link" onClick={() => chat.open('code')}>{t('chat.useCode')}</button>
+    <div class="start">
+      <div class="strip-sub">{chat.state === 'idle' ? t('chat.idleSub') : t('chat.startSub')}</div>
+      <button class="btn primary block" onClick={() => chat.open(where)}>{ext()}{t('chat.start')}</button>
+      <div class="strip-sub">
+        {t(where === 'chat' ? 'chat.withChat' : 'chat.withCode')}
+        {' · '}
+        <button class="link" onClick={() => { keepStartWith(other); setWhere(other); }}>{t(other === 'code' ? 'chat.switchCode' : 'chat.switchChat')}</button>
+        {' · '}
         <CopyLink chat={chat} />
-        {(s === 'idle' || !chat.known || chat.entries.length > 0) && <button class="link" onClick={toChat}>{t('chat.openChat')}</button>}
       </div>
     </div>
   );
+}
+
+// ---------- files ----------
+
+/** A message's files: what Claude reads, and how many and how large (the protocol's limits). */
+export const ATTACH_MAX = 20 * 1024 * 1024;
+export const ATTACH_COUNT = 5;
+const WORKFLOW_JSON_MAX = 5 * 1024 * 1024;
+const TYPES: Record<string, string> = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  json: 'application/json', csv: 'text/csv', txt: 'text/plain', md: 'text/markdown',
+};
+const extOf = (name: string) => (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? '').toLowerCase();
+/** The file's type as Claude is told it, or undefined when Claude cannot read it. */
+export function fileType(name: string, type: string) {
+  if (Object.values(TYPES).includes(type)) return type;
+  return TYPES[extOf(name)];
+}
+export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
+
+export function sizeText(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`;
+}
+function kindOf(a: { name: string; type: string }) {
+  if (a.type === 'application/pdf') return { label: 'PDF', cls: 'pdf' };
+  if (a.type.startsWith('image/')) return { label: (extOf(a.name) || 'img').toUpperCase().slice(0, 4), cls: 'img' };
+  if (a.type === 'application/json') return { label: '{ }', cls: 'json' };
+  return { label: (extOf(a.name) || 'txt').toUpperCase().slice(0, 4), cls: 'text' };
+}
+const newId = () => (crypto.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+
+/** A file in the composer (with ×, and a line while it goes to the extension) or in a message of the log. */
+function Att({ a, sub, bad, onRemove }: { a: AttachmentRef; sub?: string; bad?: boolean; onRemove?: () => void }) {
+  const { t } = useI18n();
+  const k = kindOf(a);
+  return (
+    <span class={`att${bad ? ' bad' : ''}`} title={a.name}>
+      <span class={`att-ic ${k.cls}`} aria-hidden="true">{k.label}</span>
+      <span class="att-main">
+        <span class="att-name">{a.name}</span>
+        <span class="att-sub">{sub ?? sizeText(a.size)}</span>
+      </span>
+      {onRemove && <button class="att-x" aria-label={t('chat.fileRemove', { name: a.name })} onClick={onRemove}>×</button>}
+    </span>
+  );
+}
+
+/** Whether a file is a workflow (a JSON object with steps): it opens Import instead of going to Claude. */
+async function workflowJson(f: File) {
+  if (extOf(f.name) !== 'json' && f.type !== 'application/json') return undefined;
+  if (f.size > WORKFLOW_JSON_MAX) return undefined;
+  try {
+    const json = await f.text();
+    const o = JSON.parse(json);
+    return o && typeof o === 'object' && Array.isArray(o.steps) ? json : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Mention icons: the same paths for JSX (picker, log) and for the composer's chips (made with the DOM).
@@ -350,9 +439,15 @@ function atQuery(root: HTMLElement | null) {
   return { node: node as Text, start: sel.anchorOffset - m[1]!.length - 1, end: sel.anchorOffset, query: m[1]! };
 }
 
-function Composer({ enabled, chat }: { enabled: boolean; chat: Chat }) {
+interface Pending { ref: AttachmentRef; state: 'up' | 'ok' | 'bad'; error?: string }
+
+function Composer({ enabled, chat, adder }: { enabled: boolean; chat: Chat; adder: { current?: (files: File[]) => void } }) {
   const { t } = useI18n();
   const ed = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [note, setNote] = useState<string>();
+  const canAttach = enabled && !!chat.bridge?.attach;
   const chips = useRef(new Map<string, Mention>());
   const chipSeq = useRef(0);
   const [empty, setEmpty] = useState(true);
@@ -460,16 +555,53 @@ function Composer({ enabled, chat }: { enabled: boolean; chat: Chat }) {
     document.execCommand('insertText', false, before && !/[\s ]$/.test(before) ? ' @' : '@');
   };
 
+  /** Files picked or dropped: a workflow opens Import here; the others go to the extension, then with the message. */
+  const add = async (list: File[]) => {
+    if (!list.length) return;
+    setNote(undefined);
+    if (!canAttach) return setNote(enabled ? t('chat.filesOld') : t('chat.phOff'));
+    let room = ATTACH_COUNT - files.filter((f) => f.state !== 'bad').length;
+    for (const f of list) {
+      const json = await workflowJson(f);
+      if (json) {
+        await chat.show('import_workflow', { json, fileName: f.name });
+        continue;
+      }
+      const type = fileType(f.name, f.type);
+      if (!type) { setNote(t('chat.fileType', { name: f.name })); continue; }
+      if (f.size > ATTACH_MAX) { setNote(t('chat.fileBig', { name: f.name })); continue; }
+      if (room <= 0) { setNote(t('chat.fileMany', { n: ATTACH_COUNT })); break; }
+      room -= 1;
+      const ref: AttachmentRef = { id: newId(), name: f.name, type, size: f.size };
+      setFiles((fs) => [...fs, { ref, state: 'up' }]);
+      void (async () => {
+        let error: string | undefined;
+        try {
+          error = await chat.bridge!.attach!(ref, new Uint8Array(await f.arrayBuffer()));
+        } catch (e) {
+          error = String((e as Error)?.message ?? e);
+        }
+        setFiles((fs) => fs.map((x) => (x.ref.id === ref.id ? { ref, state: error ? 'bad' : 'ok', error } : x)));
+      })();
+    }
+  };
+  adder.current = (list) => void add(list);
+
+  const ready = files.filter((f) => f.state === 'ok');
+  const uploading = files.some((f) => f.state === 'up');
+
   const send = async () => {
     const { text, mentions } = serialize();
-    if (!text || !enabled || sending) return;
+    if ((!text && !ready.length) || !enabled || sending || uploading) return;
     setSending(true);
     try {
-      await chat.send(text, mentions);
+      const r = await chat.send(text, mentions, ready.map((f) => f.ref));
       if (ed.current) ed.current.textContent = '';
       chips.current.clear();
       setEmpty(true);
       setPick(null);
+      setFiles([]);
+      setNote(r.filesLeft ? t('chat.filesNotSent') : undefined);
     } finally {
       setSending(false);
     }
@@ -530,8 +662,23 @@ function Composer({ enabled, chat }: { enabled: boolean; chat: Chat }) {
     </>
   );
 
+  const readsFiles = chat.bridge?.claudeReadsFiles?.();
   return (
     <div class="composer-wrap">
+      {files.length > 0 && (
+        <div class="atts">
+          {files.map((f) => (
+            <Att
+              a={f.ref}
+              bad={f.state === 'bad'}
+              sub={f.state === 'up' ? t('chat.fileUp') : f.state === 'bad' ? f.error : undefined}
+              onRemove={() => setFiles((fs) => fs.filter((x) => x.ref.id !== f.ref.id))}
+            />
+          ))}
+        </div>
+      )}
+      {ready.length > 0 && readsFiles === false && <div class="strip-sub warn-text">{t('chat.filesOff')}</div>}
+      {note && <div class="strip-sub warn-text" role="alert">{note}</div>}
       {pick && enabled && (
         <div class="picker" role="listbox" aria-label={t('chat.mention')}>
           {group('chat.pickWorkflows', shown.workflows, 0)}
@@ -541,6 +688,27 @@ function Composer({ enabled, chat }: { enabled: boolean; chat: Chat }) {
         </div>
       )}
       <div class="composer">
+        <button
+          class="icon-btn add-file"
+          disabled={!enabled}
+          aria-label={t('chat.attach')}
+          title={t('chat.filesHint')}
+          onClick={() => fileInput.current?.click()}
+        >{Icon.plus()}</button>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          class="sr"
+          tabIndex={-1}
+          onChange={(e) => {
+            const el = e.target as HTMLInputElement;
+            const list = Array.from(el.files ?? []);
+            el.value = '';
+            void add(list);
+          }}
+        />
         <div
           ref={ed}
           class={`ced${empty ? ' is-empty' : ''}${enabled ? '' : ' is-off'}`}
@@ -555,10 +723,11 @@ function Composer({ enabled, chat }: { enabled: boolean; chat: Chat }) {
           onPaste={onPaste}
           onBlur={() => setTimeout(() => setPick(null), 150)}
         />
-        <button class="btn primary" disabled={!enabled || empty || sending} onClick={() => void send()}>{t('chat.send')}</button>
+        <button class="btn primary" disabled={!enabled || (empty && !ready.length) || sending || uploading} onClick={() => void send()}>{t('chat.send')}</button>
       </div>
       <div class="tools">
         <button class={`tool${pick ? ' on' : ''}`} disabled={!enabled} onMouseDown={(e) => e.preventDefault()} onClick={mention}>@ {t('chat.mention')}</button>
+        <span class="tools-hint">{t('chat.filesHint')}</span>
       </div>
     </div>
   );
@@ -655,13 +824,19 @@ function Log({ chat }: { chat: Chat }) {
 
   const out: ComponentChildren[] = [];
   entries.forEach((e, i) => {
-    if (e.from === 'event' || e.card) {
-      out.push(e.card ? <Card e={e} /> : <div class={`ev${e.warn ? ' warn' : ''}`}>{e.warn ? Icon.alert() : <Dot />}{e.text}</div>);
-    } else if (e.view?.tool) {
+    if (e.view?.tool) {
+      // A screen (Claude's, or one the panel opened: those are kept as events).
       out.push(<ViewCard key={`view-${e.at}-${e.view.tool}-${JSON.stringify(e.view.args ?? {})}`} v={e.view} />);
+    } else if (e.from === 'event' || e.card) {
+      out.push(e.card ? <Card e={e} /> : <div class={`ev${e.warn ? ' warn' : ''}`}>{e.warn ? Icon.alert() : <Dot />}{e.text}</div>);
     } else if (e.from === 'you') {
-      // Yours on the right in a bubble; Claude's full width, as Claude draws them, with no names.
-      out.push(<div class="msg me">{withChips(e.text, e.mentions)}</div>);
+      // Yours on the right in a bubble, with the files it had; Claude's full width, as Claude draws them, with no names.
+      out.push(
+        <div class="msg me">
+          {e.attachments?.length ? <div class="atts">{e.attachments.map((a) => <Att a={a} />)}</div> : null}
+          {e.text && withChips(e.text, e.mentions)}
+        </div>,
+      );
     } else {
       out.push(<div class="msg claude"><Markdown text={e.text} /></div>);
     }
@@ -677,26 +852,45 @@ function Log({ chat }: { chat: Chat }) {
   });
   return (
     <div class="log" ref={ref} aria-live="polite">
-      {entries.length === 0 && <div class="muted log-empty">{t('chat.empty')}</div>}
+      <Greeting chat={chat} />
       {out}
-      {chat.known && !chat.canSend && <Stopped chat={chat} />}
     </div>
   );
 }
 
-/** In the log when no Claude listens: why, and how to start one again. */
-function Stopped({ chat }: { chat: Chat }) {
+/** The log's first card: the workflows, the last run, and what to ask (a card here, or a message to Claude). */
+function Greeting({ chat }: { chat: Chat }) {
+  const nav = useNav();
   const { t } = useI18n();
-  const s = chat.state;
-  const title = s === 'idle' ? t('chat.stoppedTitle') : s === 'opening' ? t('chat.waitingTitle') : t('chat.noneTitle');
-  const sub = s === 'idle' ? t('chat.stoppedSub') : s === 'opening' ? (chat.nothingOpened ? t('chat.nothingOpened') : `${t('chat.step2a')}${t('chat.step2b')}${t('chat.step2c')}`) : t('chat.noneSub');
+  const [workflows, setWorkflows] = useState<WorkflowSummary[]>();
+  useEffect(() => {
+    let over = false;
+    void nav.bridge.call<{ workflows?: WorkflowSummary[] }>('list_workflows', {}).then(
+      (r) => { if (!over && Array.isArray(r.payload?.workflows)) setWorkflows(r.payload.workflows); },
+      () => {},
+    );
+    return () => { over = true; };
+  }, []);
+  const last = workflows?.filter((w) => w.lastRun).sort((a, b) => String(b.lastRun!.at).localeCompare(String(a.lastRun!.at)))[0];
+  const status = (s?: string) => { const k = statusKey(s); return k ? t(k) : s ?? ''; };
+  const busy = useRef(false);
+  const go = (f: () => Promise<unknown>) => async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try { await f(); } finally { busy.current = false; }
+  };
   return (
-    <div class="banner" role="status">
-      <div class="banner-title">{title}</div>
-      <div class="strip-sub">{sub}</div>
-      <div class="actions">
-        <CopyLink chat={chat} button />
-        <button class="btn sm primary" onClick={() => chat.open('chat')}>{s === 'opening' ? t('chat.openAgain') : t('chat.use')}</button>
+    <div class="greet">
+      <div>
+        {workflows === undefined ? t('chat.hello') : workflows.length ? t('chat.helloSome', { n: workflows.length }) : t('chat.helloNone')}
+        {last && <> {t('chat.helloLast', { name: last.name, status: status(last.lastRun!.status) })}</>}
+        {' '}{chat.canSend ? t('chat.helloPick') : t('chat.helloPickOff')}
+      </div>
+      <div class="sugg">
+        {!!workflows?.length && <button class="s" onClick={go(() => chat.show('list_workflows', {}))}>{t('chat.suggList')}</button>}
+        {last && <button class="s" onClick={go(() => chat.show('run_workflow', { id: last.id, form: true }))}>{t('chat.suggRun', { name: last.name })}</button>}
+        {last && <button class="s" onClick={go(() => chat.show('show_run', { runId: last.lastRun!.runId }))}>{t('chat.suggLast')}</button>}
+        {chat.canSend && <button class="s" onClick={go(() => chat.send(t('chat.suggNewMsg'), []))}>{t('chat.suggNew')}</button>}
       </div>
     </div>
   );
@@ -707,6 +901,23 @@ export function ChatView() {
   const { t } = useI18n();
   const chat = useChat(nav);
   const box = useRef<HTMLDivElement>(null);
+  const adder = useRef<(files: File[]) => void>();
+  // Files dropped anywhere on the chat go to the composer.
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  const drag = {
+    onDragEnter: (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); depth.current += 1; setOver(true); },
+    onDragOver: (e: DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = chat.canSend ? 'copy' : 'none'; },
+    onDragLeave: (e: DragEvent) => { if (!hasFiles(e)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setOver(false); },
+    onDrop: (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth.current = 0;
+      setOver(false);
+      if (chat.canSend) adder.current?.(Array.from(e.dataTransfer?.files ?? []));
+    },
+  };
   // The screen fills the panel below the top bar: the log scrolls, the composer stays at the bottom.
   useLayoutEffect(() => {
     const fit = () => {
@@ -728,13 +939,15 @@ export function ChatView() {
       : s === 'connected' ? <span class="pill ok"><Dot kind="ok" />{t('chat.pillConnected')}</span>
         : chat.known ? <span class="pill muted"><Dot />{t('chat.pillOff')}</span> : null;
   return (
-    <div class="w chat" ref={box}>
+    <div class="w chat" ref={box} {...drag}>
       <div class="hd" style="align-items:center">
         <div class="hd-main"><h1 class="title">{t('chat.title')}</h1></div>
         {pill}
+        <button class="icon-btn" aria-label={t('panel.account')} title={t('panel.account')} onClick={() => nav.open('show_account', {}, 'push')}>{Icon.person()}</button>
       </div>
       <Log chat={chat} />
-      <Composer enabled={chat.canSend} chat={chat} />
+      {chat.known && !chat.canSend ? <StartBox chat={chat} /> : <Composer enabled={chat.canSend} chat={chat} adder={adder} />}
+      {over && chat.canSend && <div class="drop" aria-hidden="true"><div>{t('chat.drop')}</div></div>}
     </div>
   );
 }

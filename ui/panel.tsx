@@ -5,12 +5,13 @@
 //                so the panel works with Claude closed. "Ask Claude" goes to every connected Claude as a
 //                `user.action` event (wait_for_user answers it); with none connected the panel offers the text
 //                to copy into Claude.
-//   Home         the workflows with Run and their last result (list_workflows' view), and a "Waiting for your
-//                approval" badge while Claude's proposals wait (ui_proposal). Account opens the account card.
-//   Claude       the strip on Home (Use with Claude, or "Claude is listening" + Chat) and the chat screen
-//                (views/chat.tsx): `chat.*` messages to the service worker. An extension that does not answer
-//                them (older, or not built yet) leaves the strip at "not connected", and Send goes as today's
-//                `user.action` (kind chat).
+//   The chat     the panel opens into its chat with Claude (views/chat.tsx): screens are cards in it, the
+//                workflow list among them; `chat.*` messages to the service worker. Other views open on top of
+//                it (Back / Chat returns), with a "Waiting for your approval" badge while proposals wait
+//                (ui_proposal). An extension that does not answer `chat.*` (older) leaves the chat "not
+//                connected", and Send goes as today's `user.action` (kind chat).
+//   Files        attached in the composer go to the service worker in pieces (`chat.attach`) before the message
+//                (`chat.send` with `attachments`).
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
@@ -20,7 +21,7 @@ import { Icon } from './components.js';
 import { useI18n } from './i18n.js';
 import type { ViewPayload } from './types.js';
 import { pendingOf, Widget } from './widget.js';
-import { ClaudeStrip, type Candidates, type ChatBridge, type ChatEntry, type Mention, type RemoteState } from './views/chat.js';
+import { CHAT_VIEW, isChat, type AttachmentRef, type Candidates, type ChatBridge, type ChatEntry, type Mention, type RemoteState } from './views/chat.js';
 
 declare const chrome: any;
 
@@ -31,9 +32,11 @@ export type PanelMessage =
   | { bw: 'chat.state' }
   | { bw: 'chat.log' }
   | { bw: 'chat.mentions'; query: string }
-  | { bw: 'chat.send'; text: string; mentions: Mention[] };
+  | { bw: 'chat.send'; text: string; mentions: Mention[]; attachments?: AttachmentRef[] }
+  | { bw: 'chat.attach'; id: string; name: string; type: string; size: number; offset: number; data: string; last: boolean }
+  | { bw: 'chat.view'; tool: string; args: Record<string, unknown>; payload?: unknown };
 /** The service worker → open side panels. */
-export interface PanelEvent { bw: 'event'; name: string; data: unknown }
+export interface PanelEvent { bw: 'event'; name: string; data: any }
 
 /** The protocol's `user.action` event (docs/integrations/extension-protocol.md). */
 export interface UserAction {
@@ -47,6 +50,15 @@ export interface UserAction {
   silent?: boolean;
   /** `kind: "chat"`: what the user named with `@`. */
   mentions?: Mention[];
+}
+
+/** A piece of a file the panel sends to the service worker (bytes; base64 makes it a third larger). */
+export const ATTACH_PIECE = 512 * 1024;
+
+function toBase64(bytes: Uint8Array) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 /** The ids a view is about, so Claude knows what "this" is. */
@@ -65,6 +77,8 @@ function idsOf(p?: ViewPayload): Pick<UserAction, 'workflowId' | 'runId' | 'pend
 export class PanelBridge implements Bridge, ChatBridge {
   readonly surface = 'panel' as const;
   private current?: ViewPayload;
+  /** Whether the chat's Claude reads files (`chat.state`'s `attachments`): undefined until it said. */
+  private files?: boolean;
   /** Context given just before a message goes with it (askClaude sends the two one after the other). */
   private context?: string;
   private contextTimer?: ReturnType<typeof setTimeout>;
@@ -89,10 +103,11 @@ export class PanelBridge implements Bridge, ChatBridge {
   async updateContext(text: string) {
     // Kept for the message that usually follows at once; sent on its own (silent) when none comes.
     this.context = text;
+    const ids = idsOf(this.current);
     clearTimeout(this.contextTimer);
     this.contextTimer = setTimeout(() => {
       if (this.context === undefined) return;
-      const action: UserAction = { kind: 'context', text: this.context, silent: true, ...idsOf(this.current) };
+      const action: UserAction = { kind: 'context', text: this.context, silent: true, ...ids };
       this.context = undefined;
       void this.runtime.sendMessage({ bw: 'user.action', action } satisfies PanelMessage).catch(() => {});
     }, 50);
@@ -132,7 +147,30 @@ export class PanelBridge implements Bridge, ChatBridge {
 
   async chatState(): Promise<RemoteState | undefined> {
     const r = await this.ask({ bw: 'chat.state' });
+    if (r && typeof r.attachments === 'boolean') this.files = r.attachments;
     return ['none', 'listening', 'working', 'idle', 'connected'].includes(r?.state) ? r.state : undefined;
+  }
+
+  claudeReadsFiles() {
+    return this.files;
+  }
+
+  /** Sends a file in pieces; answers an error text, or nothing when it arrived. */
+  async attach(ref: AttachmentRef, bytes: Uint8Array): Promise<string | undefined> {
+    for (let offset = 0; ; offset += ATTACH_PIECE) {
+      const piece = bytes.subarray(offset, offset + ATTACH_PIECE);
+      const last = offset + ATTACH_PIECE >= bytes.length;
+      const r = await this.ask({ bw: 'chat.attach', ...ref, offset, data: toBase64(piece), last });
+      if (!r) return 'Browser Workflow did not take the file: reload the side panel and try again.';
+      if (!r.ok) return String(r.error ?? 'The file could not be added.');
+      if (last) return undefined;
+    }
+  }
+
+  /** A screen the panel opened itself, kept in the chat's log; false when the extension keeps none. */
+  async chatShow(tool: string, args: Record<string, unknown>, payload: unknown) {
+    const r = await this.ask({ bw: 'chat.view', tool, args, payload });
+    return !!r?.ok;
   }
 
   async chatLog(): Promise<ChatEntry[] | undefined> {
@@ -146,9 +184,9 @@ export class PanelBridge implements Bridge, ChatBridge {
     return { workflows: r.workflows ?? [], runs: r.runs ?? [], tabs: r.tabs ?? [] };
   }
 
-  async chatSend(text: string, mentions: Mention[]) {
-    const r = await this.ask({ bw: 'chat.send', text, mentions });
-    if (r && typeof r === 'object' && 'delivered' in r) return { delivered: !!r.delivered, fallback: false };
+  async chatSend(text: string, mentions: Mention[], attachments: AttachmentRef[] = []) {
+    const r = await this.ask({ bw: 'chat.send', text, mentions, ...(attachments.length ? { attachments } : {}) });
+    if (r && typeof r === 'object' && 'delivered' in r) return { delivered: !!r.delivered, fallback: false, ...(typeof r.filesSent === 'boolean' ? { filesSent: r.filesSent } : {}) };
     // An extension without the chat: the message goes as before, to every connected Claude.
     const action: UserAction = { kind: 'chat', text, ...(mentions.length ? { mentions } : {}) };
     const f = await this.ask({ bw: 'user.action', action });
@@ -166,9 +204,18 @@ export class PanelBridge implements Bridge, ChatBridge {
   }
 
   onEvent(name: string, cb: (data: any) => void) {
-    const fn = (m: PanelEvent) => { if (m?.bw === 'event' && m.name === name) cb(m.data); };
+    const fn = (m: PanelEvent) => {
+      if (m?.bw !== 'event' || m.name !== name) return;
+      // The chat's Claude changed: whether it reads files comes with the state.
+      if (name === 'chat.update' && typeof m.data?.attachments === 'boolean') this.files = m.data.attachments;
+      cb(m.data);
+    };
     this.runtime.onMessage.addListener(fn);
     return () => this.runtime.onMessage.removeListener(fn);
+  }
+
+  currentView() {
+    return this.current;
   }
 
   setCurrent(p?: ViewPayload) {
@@ -178,7 +225,7 @@ export class PanelBridge implements Bridge, ChatBridge {
 
 interface Proposal { pendingId: string; kind: string; name: string; workflowId: string }
 
-/** Above every view: Home (when not on it) and the proposals waiting for the user. */
+/** Above every view but the chat: back to the chat; and the proposals waiting for the user. */
 function PanelTop({ nav, current }: { nav: Nav; current?: ViewPayload }) {
   const { t } = useI18n();
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -197,16 +244,18 @@ function PanelTop({ nav, current }: { nav: Nav; current?: ViewPayload }) {
     return () => { over = true; off?.(); clearInterval(timer); };
   }, [nav.bridge]);
 
-  const home = current?.view === 'library';
+  const inChat = isChat(current);
   const shown = pendingOf(current);
   const waiting = proposals.filter((p) => p.pendingId !== shown);
+  if (inChat && !waiting.length) return null;
   return (
     <div class="w panel-top" style="padding-bottom:0">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        {home ? <span /> : <button class="back" onClick={() => nav.open('list_workflows', {}, 'reset')}>{t('panel.home')}</button>}
-        {current?.view !== 'account' && <button class="link" onClick={() => nav.open('show_account', {}, 'push')}>{t('panel.account')}</button>}
-      </div>
-      {home && <ClaudeStrip nav={nav} />}
+      {!inChat && (
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <button class="back" onClick={() => nav.home?.()}>{t('panel.chat')}</button>
+          {current?.view !== 'account' && <button class="link" onClick={() => nav.open('show_account', {}, 'push')}>{t('panel.account')}</button>}
+        </div>
+      )}
       {waiting.length > 0 && (
         <div class="note warn" role="status" style="align-items:center">
           {Icon.alert()}
@@ -224,7 +273,7 @@ function PanelTop({ nav, current }: { nav: Nav; current?: ViewPayload }) {
 /** Draws the side panel into `root`. */
 export function mountPanel(root: HTMLElement, bridge: Bridge = new PanelBridge()) {
   render(
-    <Widget bridge={bridge} start={{ tool: 'list_workflows' }} top={(nav, current) => <PanelTop nav={nav} current={current} />} />,
+    <Widget bridge={bridge} root={CHAT_VIEW} start={{ tool: 'list_workflows' }} top={(nav, current) => <PanelTop nav={nav} current={current} />} />,
     root,
   );
 }

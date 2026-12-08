@@ -81,8 +81,10 @@ export interface ChatEntry {
   card?:
     | { kind: 'proposal'; pendingId: string; name: string; state: string; runId?: string }
     | { kind: 'run'; runId: string; workflowId?: string; name: string; status: string; items?: number };
-  /** A screen Claude showed while answering the side panel (`claude.show`). */
+  /** A screen Claude showed while answering the side panel (`claude.show`), or one the panel opened itself. */
   view?: ChatView;
+  /** A `you` entry: the files sent with the message (no bytes). */
+  attachments?: AttachmentRef[];
 }
 
 /** Host → extension only, for a message over 1 MiB: its JSON text in 512 KiB pieces, joined by `cid`. */
@@ -108,8 +110,27 @@ export interface HostStatus {
   extensionConnected: boolean;
 }
 
-/** What a plugin can do beyond the protocol version, sent in `hello`'s `features`. */
-export type Feature = 'wake';
+/**
+ * What a plugin can do beyond the protocol version, sent in `hello`'s `features`: `wake` (a run waking Claude,
+ * resume_run), `attachments` (files on a side-panel chat message, fetched with `attachments.read`).
+ */
+export type Feature = 'wake' | 'attachments';
+
+/**
+ * A file the user added to a side-panel chat message (dropped on the composer, or picked with ＋). The extension
+ * keeps its bytes until a plugin read them all with `attachments.read` (or an hour passed); the message and the log
+ * carry only this. Sent on `user.action` only to a plugin whose `hello` listed `attachments`.
+ */
+export interface AttachmentRef {
+  /** Made by the side panel: letters, digits, `-` and `_`, at most 64. */
+  id: string;
+  /** The file's name as the user had it (no folders). */
+  name: string;
+  /** Its MIME type (`application/pdf`, `image/png`, `text/csv`, …). */
+  type: string;
+  /** Bytes, at most 20 MiB. */
+  size: number;
+}
 
 /**
  * `user.action` with `kind: "wake"`: a run reached an Ask Claude step (planned, or the one a failed step starts) and
@@ -165,6 +186,8 @@ export interface Events {
     silent?: boolean;
     /** `kind: "chat"`: what the user named with `@` in the message. */
     mentions?: Mention[];
+    /** `kind: "chat"`: the files sent with the message; only to a plugin whose hello listed `attachments`. */
+    attachments?: AttachmentRef[];
   } & Partial<WakeFields>;
   /** A proposal (import, draft, change) appeared or was decided, in the chat or the side panel. */
   'proposal.update': {
@@ -271,6 +294,12 @@ export interface Methods {
    * turn (Claude answers a side-panel message), and always from an app that draws no widgets (Claude Code).
    */
   'claude.show': { params: ChatView; result: { ok: true } };
+  /**
+   * A piece of a file the user attached to a side-panel chat message: base64 `data` of at most 768 KiB of bytes from
+   * `offset` (default 0); `done` when it reaches the end. The extension forgets the file once a plugin read its last
+   * piece, or an hour after it was attached (`not_found` then). An older extension answers `unsupported`.
+   */
+  'attachments.read': { params: { id: string; offset?: number }; result: AttachmentRef & { offset: number; data: string; done: boolean } };
 }
 
 export type MethodName = keyof Methods;

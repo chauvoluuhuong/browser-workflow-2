@@ -80,9 +80,15 @@ async function showInChat(result, { theme = 'light', locale = 'en-US' } = {}) {
 }
 const widgetText = () => chat.frameLocator('#w').locator('body').innerText();
 const panelText = () => panel.locator('body').innerText();
+/** The side panel's workflows: Home (an older panel), or the chat's greeting → List workflows (a card, or a screen). */
 const panelHome = async () => {
-  const b = panel.getByRole('button', { name: /^(Home|Trang chính)$/ });
-  if (await b.count()) await b.click();
+  const home = panel.getByRole('button', { name: /^(Home|Trang chính)$/ });
+  if (await home.count()) return home.click();
+  const back = panel.locator('.panel-top').getByRole('button', { name: /^(Chat|Khung chat)$/ });
+  if (await back.count()) await back.click();
+  const list = panel.locator('.greet').getByRole('button', { name: /^(List workflows|Liệt kê workflow)$/ });
+  await until(async () => (await list.count()) > 0, 10_000, 'List workflows in the greeting');
+  await list.click();
 };
 
 async function shot(page, name) {
@@ -238,7 +244,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     const waiting = tool('wait_for_user', { minutes: 2 });
     await panel.bringToFront();
     await panelHome();
-    const row = panel.locator('.row-wrap', { hasText: 'Click the missing button' });
+    const row = panel.locator('.row-wrap', { hasText: 'Click the missing button' }).last();
     await until(async () => (await row.count()) > 0, 10_000, 'the workflow on Home');
     await row.getByRole('button', { name: /^Run / }).click();
     await until(async () => /Failed at step 1 of 1/.test(await panelText()), 60_000, 'the failure in the panel');
@@ -380,7 +386,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       await shot(chat, `widget-run-${lang}-${theme}`);
       await panel.emulateMedia({ colorScheme: theme });
       await panel.reload();
-      await until(async () => (await panelText()).includes(lang === 'vi' ? 'Workflow' : 'Workflows'), 10_000, 'the panel Home');
+      await until(async () => (await panelText()).includes('Browser Workflow'), 10_000, 'the panel');
       await until(async () => (await panelText()).match(lang === 'vi' ? /Đang chờ bạn duyệt/ : /Waiting for your approval/), 10_000, 'the badge');
       await shot(panel, `panel-home-badge-${lang}-${theme}`);
       await panel.getByRole('button', { name: lang === 'vi' ? 'Xem' : 'Review', exact: true }).click();
@@ -388,7 +394,8 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
       await shot(panel, `panel-draft-${lang}-${theme}`);
       // Left unsaved: the free plan keeps 3 workflows.
       await panelHome();
-      const row = panel.locator('.row-wrap', { hasText: 'Click the missing button' });
+      const row = panel.locator('.row-wrap', { hasText: 'Click the missing button' }).last();
+      await until(async () => (await row.count()) > 0, 10_000, 'the workflow in the panel');
       await row.getByRole('button', { name: /^(Run|Chạy) / }).click();
       await until(async () => /(Failed at step|Lỗi ở bước|bước 1)/.test(await panelText()), 60_000, 'the failure');
       await shot(panel, `panel-failure-${lang}-${theme}`);
@@ -426,14 +433,19 @@ const PANEL_PAGE = `<!doctype html><html><head><meta charset="utf-8"><link rel="
       case 'user.action': return { delivered: !!c.delivered };
       default:
         if (!c.chat) return undefined; // an extension without the chat
-        if (m.bw === 'chat.state') return { state: c.state };
+        if (m.bw === 'chat.state') return { state: c.state, ...(typeof c.attach === 'boolean' ? { attachments: c.attach } : {}) };
         if (m.bw === 'chat.log') return { entries: c.entries };
         if (m.bw === 'chat.mentions') {
           const q = (m.query || '').toLowerCase();
           const f = (l) => l.filter((x) => (x.name + ' ' + (x.url || '')).toLowerCase().includes(q));
           return { workflows: f(c.mentions.workflows), runs: f(c.mentions.runs), tabs: f(c.mentions.tabs) };
         }
-        if (m.bw === 'chat.send') return { delivered: true };
+        if (m.bw === 'chat.send') return { delivered: true, ...(m.attachments && c.attach === false ? { filesSent: false } : {}) };
+        if (m.bw === 'chat.attach') return c.attachError ? { ok: false, error: c.attachError } : { ok: true };
+        if (m.bw === 'chat.view') {
+          c.entries = [...c.entries, { at: new Date().toISOString(), from: 'event', text: '', view: { tool: m.tool, args: m.args, payload: m.payload } }];
+          return { ok: true };
+        }
         return undefined;
     }
   };
@@ -451,6 +463,7 @@ const PANEL_PAGE = `<!doctype html><html><head><meta charset="utf-8"><link rel="
   window.__update = (patch) => { Object.assign(window.__cfg, patch); window.__emit('chat.update', { state: window.__cfg.state, entries: window.__cfg.entries }); };
   window.start = async (cfg) => {
     window.__cfg = cfg;
+    if (cfg.startWith) localStorage.setItem('bw.startWith', cfg.startWith); else localStorage.removeItem('bw.startWith');
     const { mountPanel } = await import('/panel.js');
     mountPanel(document.getElementById('root'));
   };
@@ -487,9 +500,11 @@ const CHAT_TEXT = {
     fix: 'Step 3 waited for the "Xe" menu, but the site renamed it. I changed the step to open vnexpress.net/oto-xe directly. Check the change.',
     runLabel: 'VnExpress Xe: times · yesterday 7:58', also: 'Also make one for',
     // What each state shows (mockup 1–8).
-    s1: 'Claude isn’t connected', s2: 'Waiting for Claude…', s3: 'Claude is listening', listening: 'Listening', working: 'Claude is working…',
-    queued: 'Waits until Claude is done with the first one', stopped: 'Claude stopped listening', review: 'Review', use: 'Use with Claude', code: 'Use Claude Code instead',
-    chat: 'Chat', send: 'Send', mention: 'Mention', runs: 'Runs', tabs: 'Open tabs', nothing: 'Nothing opened?',
+    s1: 'Claude isn’t listening to this panel.', s2: 'Waiting for Claude…', listening: 'Listening', working: 'Claude is working…',
+    queued: 'Waits until Claude is done with the first one', stopped: 'Claude stopped listening.', review: 'Review', use: 'Start with Claude',
+    withChat: 'Opens the Claude chat', withCode: 'Opens Claude Code', toCode: 'switch to Claude Code', toChat: 'switch to the Claude chat',
+    hello: 'Hi. You have 3 workflows. The last run: VnExpress Xe: times (Done).', list: 'List workflows', runLast: 'Run VnExpress Xe: times', lastRun: 'See the last run', newWf: 'New workflow',
+    chat: 'Chat', account: 'Account', send: 'Send', mention: 'Mention', runs: 'Runs', tabs: 'Open tabs', nothing: 'Nothing opened?',
   },
   vi: {
     wf: [['VnExpress Xe: giờ đăng', 'vnexpress.net'], ['Chotot: tìm iPhone', 'chotot.com'], ['TradingView DXY', 'tradingview.com']],
@@ -502,9 +517,11 @@ const CHAT_TEXT = {
     ready: 'Sẵn sàng. Tôi nên làm gì?',
     fix: 'Bước 3 chờ menu "Xe", nhưng trang đã đổi tên. Tôi đã sửa bước để mở thẳng vnexpress.net/oto-xe. Bạn xem thay đổi nhé.',
     runLabel: 'VnExpress Xe: giờ đăng · hôm qua 7:58', also: 'Làm thêm một cái cho',
-    s1: 'Claude chưa được kết nối', s2: 'Đang chờ Claude…', s3: 'Claude đang nghe', listening: 'Đang nghe', working: 'Claude đang làm…',
-    queued: 'Sẽ đến Claude khi nó làm xong tin nhắn trước', stopped: 'Claude đã ngừng nghe', review: 'Xem', use: 'Dùng với Claude', code: 'Dùng Claude Code thay thế',
-    chat: 'Trò chuyện', send: 'Gửi', mention: 'Nhắc đến', runs: 'Lần chạy', tabs: 'Tab đang mở', nothing: 'Không thấy gì mở ra?',
+    s1: 'Claude chưa nghe panel này.', s2: 'Đang chờ Claude…', listening: 'Đang nghe', working: 'Claude đang làm…',
+    queued: 'Sẽ đến Claude khi nó làm xong tin nhắn trước', stopped: 'Claude đã ngừng nghe.', review: 'Xem', use: 'Bắt đầu với Claude',
+    withChat: 'Mở bằng chat Claude', withCode: 'Mở bằng Claude Code', toCode: 'đổi sang Claude Code', toChat: 'đổi sang chat Claude',
+    hello: 'Chào bạn. Bạn có 3 workflow. Lần chạy gần nhất: VnExpress Xe: giờ đăng (Xong).', list: 'Liệt kê workflow', runLast: 'Chạy VnExpress Xe: giờ đăng', lastRun: 'Xem lần chạy cuối', newWf: 'Tạo workflow mới',
+    chat: 'Khung chat', account: 'Tài khoản', send: 'Gửi', mention: 'Nhắc đến', runs: 'Lần chạy', tabs: 'Tab đang mở', nothing: 'Không thấy gì mở ra?',
   },
 };
 const PROMPTS = {
@@ -552,7 +569,7 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
     await page.emulateMedia({ colorScheme: theme });
     await page.goto(`${server.url}/`);
     await page.evaluate((c) => window.start(c), cfg);
-    await until(async () => (await page.locator('.row-wrap').count()) > 0, 10_000, 'Home');
+    await until(async () => (await page.locator('.greet .sugg button').count()) > 0, 10_000, 'the chat and its greeting');
   };
   const sent = (bw) => page.evaluate((b) => window.__sent.filter((m) => m.bw === b), bw);
 
@@ -583,19 +600,28 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         const tag = `${lang}-${theme}`;
         const btn = (name) => page.getByRole('button', { name, exact: true });
 
-        // 1 · Home, no Claude listening.
+        // 1 · The panel opens into the chat: the greeting (workflows, the last run, suggestions), and with no Claude
+        // listening one button, Start with Claude (the Claude chat by default), instead of the composer.
         await start(chatCfg(lang), theme);
         await sees(x.s1);
+        assert.equal(await page.locator('.hd .title').innerText(), 'Browser Workflow');
+        assert.ok((await page.locator('.greet > div').first().innerText()).startsWith(x.hello), 'the greeting');
+        assert.deepEqual(await page.locator('.greet .sugg button').allInnerTexts(), [x.list, x.runLast, x.lastRun]);
+        assert.equal(await page.locator('.ced').count(), 0, 'no composer while no Claude listens');
+        await sees(x.withChat);
+        assert.equal(await page.locator('.panel-top').count(), 0, 'no Home, no tabs');
         await shotChat(`chat-1-home-none-${tag}`);
 
-        // 2 · Use with Claude opens the app's new chat with the prompt in the panel's language; Claude Code the same.
-        await btn(x.code).click();
-        await btn(x.use).count().then((n) => n && btn(x.use).click());
-        const opened = await page.evaluate(() => window.__opened);
-        assert.deepEqual(opened, [
-          `claude://code/new?q=${encodeURIComponent(PROMPTS[lang])}`,
-          ...(opened.length > 1 ? [`claude://claude.ai/new?q=${encodeURIComponent(PROMPTS[lang])}`] : []),
-        ]);
+        // 2 · The small line switches to Claude Code, kept for next time; Start opens the app with the prompt in the
+        // panel's language, then the steps while Claude opens.
+        await btn(x.toCode).click();
+        await sees(x.withCode);
+        assert.equal(await page.evaluate(() => localStorage.getItem('bw.startWith')), 'code');
+        await btn(x.toChat).click();
+        assert.equal(await page.evaluate(() => localStorage.getItem('bw.startWith')), 'chat');
+        await btn(x.toCode).click();
+        await btn(x.use).click();
+        assert.deepEqual(await page.evaluate(() => window.__opened), [`claude://code/new?q=${encodeURIComponent(PROMPTS[lang])}`]);
         await sees(x.s2);
         if (tag === 'en-light') {
           // After 10 s with no Claude: how to do it by hand.
@@ -603,7 +629,7 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         }
         await shotChat(`chat-2-home-opening-${tag}`);
 
-        // 3 · Claude listens (the service worker's chat.update): the strip is one line.
+        // 3 · Claude listens (the service worker's chat.update): the pill says so, the composer is there.
         const log1 = [
           { at: ago(6), from: 'you', text: x.ask1 },
           { at: ago(5), from: 'claude', text: x.ans1 },
@@ -615,13 +641,13 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
           { at: ago(1), from: 'claude', text: x.ans2 },
         ];
         await page.evaluate((e) => window.__update({ state: 'listening', entries: e }), log1);
-        await sees(x.s3);
-        assert.ok(!(await text()).includes(x.s2), 'the waiting strip is gone');
+        await sees(x.listening);
+        assert.ok(!(await text()).includes(x.s2), 'the waiting steps are gone');
+        assert.equal(await page.locator('.ced').getAttribute('contenteditable'), 'true');
+        assert.deepEqual(await page.locator('.greet .sugg button').allInnerTexts(), [x.list, x.runLast, x.lastRun, x.newWf]);
         await shotChat(`chat-3-home-listening-${tag}`);
 
-        // 4 · The chat screen: you right, Claude left (newlines kept), a proposal card with Review, an event line.
-        await btn(x.chat).click();
-        await sees(x.listening);
+        // 4 · The log: you right, Claude left (newlines kept), a proposal card with Review, an event line.
         assert.equal(await page.locator('.msg.me').count(), 2);
         assert.equal(await page.locator('.msg.claude').first().innerText(), x.ans1);
         assert.equal(await page.locator('.card-mini').getByRole('button', { name: x.review }).count(), 1);
@@ -629,9 +655,13 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         await sees(x.savedWf);
         assert.ok(!(await text()).includes('Run finished'), 'the fallback text is not shown for a known card');
         await shotChat(`chat-4-chat-listening-${tag}`);
+        // A run card opens the run on top of the chat; Chat comes back. Account opens on top too.
         await page.getByRole('button', { name: x.saved }).click();
         await until(async () => (await sent('tools.call')).some((m) => m.name === 'show_run' && m.args.runId === 'run-0'), 5_000, 'show_run from the run card');
-        await btn(lang === 'vi' ? 'Trang chính' : 'Home').click();
+        await btn(x.chat).click();
+        await sees(x.listening);
+        await page.locator('.hd').getByRole('button', { name: x.account }).click();
+        await until(async () => (await sent('tools.call')).some((m) => m.name === 'show_account'), 5_000, 'show_account from the header');
         await btn(x.chat).click();
         await sees(x.listening);
 
@@ -645,15 +675,15 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         assert.equal(await btn(x.send).isDisabled(), true, 'Send waits for text');
         await shotChat(`chat-5-chat-working-${tag}`);
 
-        // 6 · Claude stopped: the log stays, a banner starts a new chat, the composer is off.
+        // 6 · Claude stopped: the log stays, Start with Claude takes the composer's place (Claude Code, as kept).
         await page.evaluate((e) => window.__update({ state: 'idle', entries: e }), [
           { at: ago(3), from: 'you', text: x.run1 },
           { at: ago(2), from: 'claude', text: 'Done: 30 items, newest "VinFast giảm giá VF 3…".' },
         ]);
         await sees(x.stopped);
-        assert.equal(await page.locator('.ced').getAttribute('contenteditable'), 'false');
-        assert.equal(await btn(x.send).isDisabled(), true);
-        assert.equal(await page.locator('.banner').getByRole('button', { name: x.use }).count(), 1);
+        assert.equal(await page.locator('.ced').count(), 0);
+        assert.equal(await page.locator('.start').getByRole('button', { name: x.use }).count(), 1);
+        await sees(x.withCode);
         await shotChat(`chat-6-chat-stopped-${tag}`);
 
         // 7 · Typing @ opens the picker (workflows, runs, open tabs), filtered as you type.
@@ -763,7 +793,6 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
         const cfg = chatCfg(lang, { state: 'listening' });
         cfg.entries = surfaceEntries(lang, cfg.workflows);
         await start(cfg, theme);
-        await page.getByRole('button', { name: CHAT_TEXT[lang].chat, exact: true }).click();
         const answer = page.locator('.msg.claude').first();
         await until(async () => (await answer.locator('h2').count()) === 1, 5_000, 'the Markdown answer');
         // Markdown: heading, bold, lists, quote, table in its own scroll box, link, inline code; no names over messages.
@@ -823,7 +852,6 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
     const cfg = chatCfg('en', { state: 'listening', noFrame: true });
     cfg.entries = surfaceEntries('en', cfg.workflows);
     await start(cfg);
-    await page.getByRole('button', { name: 'Chat', exact: true }).click();
     const answer = page.locator('.msg.claude').first();
     await until(async () => (await answer.locator('.md-code').count()) === 2, 5_000, 'two code blocks');
     assert.equal(await answer.locator('iframe').count(), 0);
@@ -863,10 +891,100 @@ describe('the side panel\'s Claude chat from a fake runtime (mockup states 1–8
     });
   }
 
-  it('an extension without the chat: the strip stays "not connected", Send goes as a user.action', async () => {
+  for (const lang of ['en', 'vi']) {
+    it(`files in the composer: ＋ and drop, sent in pieces then with the message; a workflow opens Import; limits (${lang})`, async () => {
+      const F = {
+        en: { attach: 'Attach files', drop: 'Drop files here', big: 'is larger than 20 MB.', type: 'Claude reads PDF, images, JSON, CSV and text files.', off: 'The Claude listening can’t read files yet', notSent: 'Your message went without its files', ask: 'make a workflow from my CV' },
+        vi: { attach: 'Đính kèm file', drop: 'Thả file vào đây', big: 'lớn hơn 20 MB.', type: 'Claude đọc được file PDF, ảnh, JSON, CSV và text.', off: 'Claude đang nghe chưa đọc được file', notSent: 'Tin nhắn đã gửi nhưng không kèm file', ask: 'tạo workflow từ CV của tôi' },
+      }[lang];
+      const x = CHAT_TEXT[lang];
+      await start(chatCfg(lang, { state: 'listening', attach: true }));
+      const input = page.locator('.composer input[type="file"]');
+      // A PDF of 1.2 MB (three pieces) and a small PNG, through ＋.
+      const pdf = Buffer.alloc(1_200_000, 7);
+      pdf.write('%PDF-1.4\n', 0);
+      const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+      await input.setInputFiles([{ name: 'CV_Chau.pdf', mimeType: 'application/pdf', buffer: pdf }, { name: 'shot.png', mimeType: 'image/png', buffer: png }]);
+      await until(async () => (await page.locator('.composer-wrap .att').count()) === 2, 5_000, 'two files in the composer');
+      await until(async () => !(await page.locator('.composer-wrap .att-sub').allInnerTexts()).some((t) => /Adding|Đang thêm/.test(t)), 5_000, 'the files added');
+      assert.deepEqual(await page.locator('.composer-wrap .att-ic').allInnerTexts(), ['PDF', 'PNG']);
+      assert.deepEqual(await page.locator('.composer-wrap .att-sub').allInnerTexts(), ['1.1 MB', '16 B']);
+      const pieces = await sent('chat.attach');
+      const pdfPieces = pieces.filter((m) => m.name === 'CV_Chau.pdf');
+      assert.equal(pdfPieces.length, 3, 'pieces of 512 KiB');
+      assert.deepEqual(pdfPieces.map((m) => [m.offset, m.last]), [[0, false], [524288, false], [1048576, true]]);
+      assert.ok(Buffer.concat(pdfPieces.map((m) => Buffer.from(m.data, 'base64'))).equals(pdf), 'the bytes arrive whole');
+      // × takes one off; the message goes with the other.
+      await page.getByRole('button', { name: lang === 'vi' ? 'Bỏ shot.png' : 'Remove shot.png' }).click();
+      await page.locator('.ced').click();
+      await page.keyboard.type(F.ask);
+      await page.keyboard.press('Enter');
+      await until(async () => (await sent('chat.send')).length === 1, 5_000, 'chat.send');
+      const [msg] = await sent('chat.send');
+      assert.equal(msg.text, F.ask);
+      assert.deepEqual(msg.attachments, [{ id: pdfPieces[0].id, name: 'CV_Chau.pdf', type: 'application/pdf', size: pdf.length }]);
+      assert.match(msg.attachments[0].id, /^[A-Za-z0-9]{8,64}$/);
+      assert.equal(await page.locator('.composer-wrap .att').count(), 0, 'the composer is empty after Send');
+      // The log shows the files of your message.
+      await page.evaluate((e) => window.__update({ state: 'listening', entries: e }), [{ at: ago(0.2), from: 'you', text: F.ask, attachments: msg.attachments }]);
+      await until(async () => (await page.locator('.msg.me .att').count()) === 1, 5_000, 'the file in the log');
+      assert.match(await page.locator('.msg.me .att').innerText(), /CV_Chau\.pdf\s+1\.1 MB/);
+      await shotChat(`chat-9-files-${lang}`);
+
+      // Dropped on the panel: the overlay while dragging, the file in the composer after the drop.
+      const dt = await page.evaluateHandle(() => {
+        const d = new DataTransfer();
+        d.items.add(new File(['name,score\na,1\n'], 'jobs.csv', { type: 'text/csv' }));
+        return d;
+      });
+      await page.locator('.w.chat').dispatchEvent('dragenter', { dataTransfer: dt });
+      await until(async () => (await page.locator('.drop').count()) === 1, 3_000, 'the drop overlay');
+      assert.equal(await page.locator('.drop').innerText(), F.drop);
+      await shotChat(`chat-10-drop-${lang}`);
+      await page.locator('.w.chat').dispatchEvent('drop', { dataTransfer: dt });
+      await until(async () => (await page.locator('.drop').count()) === 0 && (await page.locator('.composer-wrap .att').count()) === 1, 3_000, 'the dropped file');
+      assert.match(await page.locator('.composer-wrap .att').innerText(), /jobs\.csv/);
+      await page.getByRole('button', { name: lang === 'vi' ? 'Bỏ jobs.csv' : 'Remove jobs.csv' }).click();
+
+      // A workflow file opens Import as a card in the chat, and goes nowhere else.
+      const wfJson = JSON.stringify({ name: 'LinkedIn jobs', steps: [{ id: 'a', type: 'navigate', url: 'https://example.com' }] });
+      await input.setInputFiles({ name: 'linkedin-jobs.json', mimeType: 'application/json', buffer: Buffer.from(wfJson) });
+      await until(async () => (await sent('chat.view')).length === 1, 5_000, 'the Import card');
+      const imp = (await sent('tools.call')).find((m) => m.name === 'import_workflow');
+      assert.deepEqual(imp.args, { json: wfJson, fileName: 'linkedin-jobs.json' });
+      assert.equal((await sent('chat.view'))[0].tool, 'import_workflow');
+      assert.ok(!(await sent('chat.attach')).some((m) => m.name === 'linkedin-jobs.json'));
+      await until(async () => (await page.locator('.view-card').count()) === 1, 5_000, 'the card in the log');
+
+      // Too large, a kind Claude cannot read: said, and not added.
+      await input.setInputFiles({ name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(20 * 1024 * 1024 + 1) });
+      await sees(`big.pdf ${F.big}`);
+      await input.setInputFiles({ name: 'app.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') });
+      await sees(`app.exe: ${F.type}`);
+      assert.equal(await page.locator('.composer-wrap .att').count(), 0);
+
+      // The greeting's List workflows: a card here, kept in the chat's log.
+      await page.locator('.greet').getByRole('button', { name: x.list }).click();
+      await until(async () => (await sent('chat.view')).some((m) => m.tool === 'list_workflows' && m.payload?.view === 'library'), 5_000, 'the list card');
+      await until(async () => (await page.locator('.view-card').count()) === 2, 5_000, 'the list in the log');
+
+      // A Claude that cannot read files: a warning before Send, and a note after it.
+      await page.evaluate(() => { window.__cfg.attach = false; });
+      await page.evaluate((e) => window.__update({ state: 'listening', entries: e }), []);
+      await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+      await until(async () => (await page.locator('.composer-wrap .att').count()) === 1, 5_000, 'the file');
+      // The service worker's chat.update says it too.
+      await page.evaluate(() => window.__emit('chat.update', { state: 'listening', attachments: false }));
+      await page.locator('.ced').click();
+      await page.keyboard.type('x');
+      await sees(F.off);
+      await page.keyboard.press('Enter');
+      await sees(F.notSent);
+    });
+  }
+
+  it('an extension without the chat: the composer is open with no status, Send goes as a user.action', async () => {
     await start(chatCfg('en', { chat: false, delivered: false }));
-    await sees('Claude isn’t connected');
-    await page.getByRole('button', { name: 'Open the chat', exact: true }).click();
     // Nothing says whether a Claude listens: the composer is open, and no status is claimed.
     await until(async () => (await page.locator('.ced').getAttribute('contenteditable')) === 'true', 5_000, 'the composer');
     assert.equal(await page.locator('.hd .pill').count(), 0);

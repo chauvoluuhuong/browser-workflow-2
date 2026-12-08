@@ -90,8 +90,13 @@ export function pendingOf(p?: ViewPayload): string | undefined {
 
 export interface WidgetProps {
   bridge: Bridge;
-  /** The side panel: the first view to open (its Home). */
+  /**
+   * The side panel: the first view to open. With `root`, the tool is only asked for the language its answer
+   * carries (the panel then speaks the account's language), and its view is not shown.
+   */
   start?: { tool: string; args?: Record<string, unknown> };
+  /** The side panel: the screen at the bottom of the stack (its chat), drawn at once; Home returns to it. */
+  root?: ViewPayload;
   /** The side panel: drawn above the views (the Home button and the "waiting for your approval" badge). */
   top?: (nav: Nav, current: ViewPayload | undefined) => ComponentChildren;
   /**
@@ -116,11 +121,36 @@ function ShownLine({ onShow }: { onShow: () => void }) {
   );
 }
 
-export function Widget({ bridge, start, top: drawTop, initial }: WidgetProps) {
+/**
+ * A card in the side panel's chat: what the user sends Claude from it (Fix with Claude, Continue) names the card's
+ * own screen (its workflow, run or proposal), not the chat's.
+ */
+function asCard(b: Bridge, top: () => ViewPayload | undefined): Bridge {
+  const around = <T,>(f: () => T): T => {
+    const before = b.currentView?.();
+    b.setCurrent?.(top());
+    try { return f(); } finally { b.setCurrent?.(before); }
+  };
+  return new Proxy(b, {
+    get(t, k) {
+      if (k === 'sendMessage') return (text: string) => around(() => t.sendMessage(text));
+      if (k === 'updateContext') return (text: string) => around(() => t.updateContext(text));
+      const v = Reflect.get(t, k, t);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+}
+
+export function Widget({ bridge: outer, start, top: drawTop, initial, root }: WidgetProps) {
+  // In the side panel every Widget but the panel's own (which has the chat as its root) is a card in the chat.
+  const card = outer.surface === 'panel' && !root;
+  const topRef = useRef<ViewPayload>();
+  const bridge = useMemo(() => (card ? asCard(outer, () => topRef.current) : outer), [outer, card]);
   // Every pushed view stays mounted (hidden) until you go back past it, so Back restores it exactly
   // as you left it: expanded sections, tabs, scroll, typed text. `key` changes only on push/replace/reset.
-  const nextKey = useRef(initial ? 1 : 0);
-  const [stack, setStack] = useState<{ key: number; p: ViewPayload }[]>(initial ? [{ key: 0, p: initial }] : []);
+  const first = initial ?? root;
+  const nextKey = useRef(first ? 1 : 0);
+  const [stack, setStack] = useState<{ key: number; p: ViewPayload }[]>(first ? [{ key: 0, p: first }] : []);
   // A screen the side panel's chat shows (the plugin marked it `shownIn: 'panel'`): one line until Show here.
   const [folded, setFolded] = useState(false);
   const [error, setError] = useState<string>();
@@ -168,6 +198,7 @@ export function Widget({ bridge, start, top: drawTop, initial }: WidgetProps) {
     push: (p) => show(p, 'push'),
     replace: (p) => show(p, 'replace'),
     back: () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s)),
+    home: () => setStack((s) => (s.length > 1 ? s.slice(0, 1) : s)),
     lock,
     open: (tool, args = {}, mode = 'push') => lock(async () => {
       setError(undefined);
@@ -203,11 +234,17 @@ export function Widget({ bridge, start, top: drawTop, initial }: WidgetProps) {
   }), [bridge, langPref]);
 
   const top = stack[stack.length - 1];
-  useEffect(() => { if (!initial) bridge.setCurrent?.(top?.p); }, [top?.key]);
+  topRef.current = top?.p;
+  useEffect(() => { if (!initial && !card) bridge.setCurrent?.(top?.p); }, [top?.key]);
 
-  // The side panel opens on its Home.
+  // The side panel opens on its Home; with a root (its chat), the start tool only tells the language.
   useEffect(() => {
-    if (start) void nav.open(start.tool, start.args ?? {}, 'replace');
+    if (!start) return;
+    if (!root) {
+      void nav.open(start.tool, start.args ?? {}, 'replace');
+      return;
+    }
+    void bridge.call<ViewPayload>(start.tool, start.args ?? {}).then((r) => { if (r.payload?.lang) setLangPref(r.payload.lang); }, () => {});
   }, []);
 
   // A proposal can be approved here or in the other place (chat or side panel): it lives in the extension.

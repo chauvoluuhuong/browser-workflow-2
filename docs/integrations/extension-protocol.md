@@ -101,6 +101,34 @@ or `claude://code/new?q=…`); the user presses Send. From then on:
   `{ kind: "proposal", pendingId, name, state, runId? }` (from `proposal.update`) or
   `{ kind: "run", runId, workflowId?, name, status, items? }` (from a finished `run.update`). The panel draws a
   card from its fields in its own language; `text` is an English fallback for a card kind it does not know.
+- **Screens the panel opens itself** (`panel-as-chat`): `{ bw: "chat.view", tool, args, payload }` → `{ ok }`; the
+  service worker adds a view entry `{ at, from: "event", text: "", view }` to the log, as `claude.show` does. The
+  panel sends it after running a tool itself (a suggestion such as "List workflows", or the import card of a
+  workflow file the user dropped), so the card stays in the chat when the panel opens again.
+
+### Attachments
+Files the user drops on the side panel's composer, or picks with ＋, go with the next chat message (at most 5,
+20 MiB each; PDF, PNG/JPEG/GIF/WebP, JSON, CSV, text, Markdown):
+- **Panel → service worker.** `{ bw: "chat.attach", id, name, type, size, offset, data, last }`, the file in
+  pieces of 512 KiB (base64 `data`), in order; the panel makes the `id` (letters, digits, `-`, `_`). The service
+  worker keeps the bytes in its own IndexedDB database `bw-attachments` → `{ ok }` (`{ ok: false, error }` when
+  too large or out of order). `chat.send` then takes `attachments: AttachmentRef[]` (`{ id, name, type, size }`);
+  the log's `you` entry keeps them (no bytes). `chat.state` and the `chat.update` event's `data` carry
+  `attachments: true` when the chat's Claude can take files (its `hello` listed `attachments`), so the panel can
+  say so before sending; `chat.send` answers `filesSent: false` when the files stayed behind.
+- **To Claude.** The `user.action` kind `chat` carries `attachments` only `to` a client whose `hello` listed
+  `"attachments"` in `features`; to any other it goes without them.
+- **Plugin ← extension.** `attachments.read { id, offset? }` →
+  `{ id, name, type, size, offset, data, done }`: base64 `data` of at most 768 KiB of the file from `offset`. The
+  extension forgets a file once its last piece was read, or an hour after it was attached (`not_found` then). An
+  older extension answers `unsupported`.
+- **The plugin.** Before `wait_for_user` answers a chat message with attachments, it reads each file and saves it
+  as `~/.browser-workflow-2/attachments/<id>/<name>` (folder 700, file 600; deleted after 7 days when the server
+  starts), and its text names each file with its type, size, path and id, and says to read it with Claude's own
+  file tool or with the `read_attachment` tool (`{ id, offset? }`: an image as image content, a PDF as its text
+  (pdf.js through `unpdf`, no eval), any other file as text, 100 000 characters per call).
+- **A workflow file** (`.json` whose content has a `steps` array) is not attached: the panel imports it at once
+  (`tools.call import_workflow`) and shows the import card in the chat (`chat.view`).
 
 ### Ask Claude (wake)
 A workflow's *Ask Claude* step (`stepType: "agent"`), and by default any failed step, pauses the run (status
@@ -137,11 +165,11 @@ Chunk frame (host → extension only):
 ## Handshake
 A client's first call is `hello`:
 ```json
-{ "id": 1, "type": "call", "method": "hello", "params": { "plugin": "0.1.0", "protocol": 1, "features": ["wake"] } }
+{ "id": 1, "type": "call", "method": "hello", "params": { "plugin": "0.1.0", "protocol": 1, "features": ["wake", "attachments"] } }
 { "id": 1, "ok": true, "result": { "extension": "0.1.0", "protocol": 1, "minPlugin": "0.0.0" } }
 ```
 `features` (optional) lists what the plugin understands beyond `protocol`: `wake` (the `user.action` kind `wake`
-and the `resume_run` tool, above). An older plugin sends none; an older extension ignores it.
+and the `resume_run` tool, above), `attachments` (files on chat messages and `attachments.read`, above). An older plugin sends none; an older extension ignores it.
 A client whose plugin version is below `minPlugin` gets `too_old` on every other call. A client that never sent
 `hello` is treated as the current plugin. When a socket client disconnects, the host may tell the extension
 `{ "type": "client.left", "client": 3 }`, so its `hello` is forgotten. `host_status` is answered by the host itself (process, uptime,
@@ -169,6 +197,7 @@ clients, whether the extension is connected).
 | `claude.state` | `state`: `listening` \| `working` \| `idle` | `{}` (the side-panel chat, above) |
 | `claude.reply` | `text` (Markdown, ≤ 100 000 characters) | `{}`: shown in the side panel's chat |
 | `claude.show` | `tool`, `args`, `payload?` | `{ ok: true }`: a view entry in the side panel's chat (panel turn, above) |
+| `attachments.read` | `id`, `offset?` | `{ id, name, type, size, offset, data, done }`: a piece (≤ 768 KiB, base64) of a file attached in the side panel (Attachments, above) |
 | `inspect.listPages`, `inspect.selectPage {pageIdx}`, `inspect.newPage {url}`, `inspect.navigate {url \| type}`, `inspect.snapshot`, `inspect.screenshot`, `inspect.click {uid}`, `inspect.fill {uid, value}`, `inspect.pressKey {key}`, `inspect.evaluate {function, args?}`, `inspect.waitFor {text, timeoutMs?}`, `inspect.console`, `inspect.network`, `inspect.request {reqid}` | as chrome-devtools-mcp's tools of the same names | `{ text, image? }`, as those tools answer |
 
 The view types (`WorkflowSummary`, `RunState`, …) are browser-workflow v1's (`src/shared/types.ts`). The

@@ -8,7 +8,7 @@ import { socketPath } from './ids.js';
 export const OPEN_CHROME = 'Open Chrome to continue.';
 export const PROTOCOL = 1;
 /** What this plugin understands beyond PROTOCOL, sent in `hello` (an older extension ignores it): `wake` = user.action kind "wake" and resume_run. */
-export const FEATURES = ['wake'];
+export const FEATURES = ['wake', 'attachments'];
 
 /** An answer from the extension that is a refusal, with the protocol's code. */
 export class LinkError extends Error {
