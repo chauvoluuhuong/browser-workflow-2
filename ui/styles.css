@@ -351,3 +351,18 @@ fieldset.choices { border: 0; padding: 0; margin: 0; gap: 6px; min-width: 0; }
 .file-in .btn.invalid { border-color: var(--bad); }
 .input.area { height: auto; padding: 6px 10px; resize: vertical; }
 .wrap { white-space: normal; overflow-wrap: anywhere; }
+
+/* Long text: a few lines, then Show more */
+.clamp-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; width: 100%; }
+.clamp { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.clamp:not(.block):not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp-lines); line-clamp: var(--clamp-lines); overflow: hidden; }
+.clamp.block:not(.open) { max-height: calc(var(--clamp-lines) * 1.5em); overflow: hidden; }
+.clamp.block.over { -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.clamp-more { font-size: 12px; }
+/* Checklist rows grow with what they hold; the tick box and Open stay at the row's top */
+.ask-list > .row { flex: none; min-height: 0; }
+.ask-item > input, .ask-item > .link { align-self: flex-start; }
+.ask-item > .link { flex: none; margin-top: 1px; }
+.ask-item .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.bad-text { color: var(--bad); font-size: 13px; }
+.row-title.clamp-wrap, .row-sub.clamp-wrap { white-space: normal; overflow: visible; }

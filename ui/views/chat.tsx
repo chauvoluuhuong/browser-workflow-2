@@ -15,7 +15,10 @@ import type { Bridge } from '../bridge.js';
 import { copyText, Markdown } from '../markdown.js';
 import { Widget } from '../widget.js';
 import type { ViewPayload, WorkflowSummary } from '../types.js';
-import { Icon, useNav, type Nav } from '../components.js';
+import { Clamp, Icon, useNav, type Nav } from '../components.js';
+
+/** Claude's answers in the log show this many lines before Show more. */
+const CHAT_LINES = 6;
 import { useI18n, type Key, type T } from '../i18n.js';
 
 /** Something the user named with `@` (the protocol's `Mention`, src/protocol.ts). Tab titles are page text. */
@@ -832,7 +835,8 @@ function Log({ chat }: { chat: Chat }) {
         </div>,
       );
     } else {
-      out.push(<div class="msg claude"><Markdown text={e.text} /></div>);
+      // A long answer shows its first lines, with Show more (an answer with a page Claude made is shown whole).
+      out.push(<div class="msg claude">{/```html/i.test(e.text ?? '') ? <Markdown text={e.text} /> : <Clamp block lines={CHAT_LINES}><Markdown text={e.text} /></Clamp>}</div>);
     }
     if (i === firstAsk) {
       out.push(
