@@ -106,14 +106,11 @@ export const NOTHING_OPENED_MS = 10_000;
 const store = { openedAt: 0, local: [] as ChatEntry[], subs: new Set<() => void>() };
 const bump = () => store.subs.forEach((f) => f());
 
-/** Where Start with Claude opens Claude: the Claude chat unless the user switched to Claude Code (kept). */
-const START_KEY = 'bw.startWith';
-export function startWith(): 'chat' | 'code' {
-  try { return localStorage.getItem(START_KEY) === 'code' ? 'code' : 'chat'; } catch { return 'chat'; }
-}
-function keepStartWith(where: 'chat' | 'code') {
-  try { localStorage.setItem(START_KEY, where); } catch { /* not kept: the chat next time */ }
-}
+/**
+ * Where Start with Claude opens Claude: Claude Code, always. The desktop app's ordinary chat no longer reaches
+ * the tools installed on this computer (tested 2026-12-08, app 18.35363.2), so it could not listen to this panel.
+ */
+export const START_WHERE = 'code' as const;
 
 /** The app's links (the desktop app's own: the prompt filled in, not sent). */
 export function claudeLink(where: 'chat' | 'code', prompt: string) {
@@ -249,8 +246,7 @@ const ext = () => Icon.sparkle();
 /** In place of the composer while no Claude listens: Start with Claude, and the steps while Claude opens. */
 function StartBox({ chat }: { chat: Chat }) {
   const { t } = useI18n();
-  const [where, setWhere] = useState(startWith);
-  const other = where === 'chat' ? 'code' : 'chat';
+  const where = START_WHERE;
   if (chat.state === 'opening') {
     return (
       <div class="start" role="status">
@@ -274,9 +270,7 @@ function StartBox({ chat }: { chat: Chat }) {
       <div class="strip-sub">{chat.state === 'idle' ? t('chat.idleSub') : t('chat.startSub')}</div>
       <button class="btn primary block" onClick={() => chat.open(where)}>{ext()}{t('chat.start')}</button>
       <div class="strip-sub">
-        {t(where === 'chat' ? 'chat.withChat' : 'chat.withCode')}
-        {' · '}
-        <button class="link" onClick={() => { keepStartWith(other); setWhere(other); }}>{t(other === 'code' ? 'chat.switchCode' : 'chat.switchChat')}</button>
+        {t('chat.withCode')}
         {' · '}
         <CopyLink chat={chat} />
       </div>
