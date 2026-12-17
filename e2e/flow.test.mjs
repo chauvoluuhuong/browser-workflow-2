@@ -7,7 +7,7 @@
 //   wait_for_user returns on a user.action from the extension; Chrome closed → "Open Chrome to continue." at once.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -71,7 +71,7 @@ describe('the plugin through the real host', { timeout: 10 * 60_000 }, () => {
     home = mkdtempSync(join(tmpdir(), 'bw2-plugin-e2e-'));
     profile = mkdtempSync(join(tmpdir(), 'bw2-plugin-profile-'));
     extDist = join(home, 'extension');
-    execFileSync(process.execPath, [join(EXT, 'scripts', 'build.mjs'), '--dev', '--out', extDist], { stdio: 'inherit' });
+    execFileSync(process.execPath, [join(EXT, 'scripts', 'build.mjs'), '--dev', '--no-plan-limits', '--out', extDist], { stdio: 'inherit' });
     const env = { ...process.env, HOME: home, BW2_HOME: join(home, '.browser-workflow-2'), BW2_HOST_DIRS: join(profile, 'NativeMessagingHosts') };
     client = new Client({ name: 'plugin-e2e', version: '0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'dist', 'server.mjs')], env, stderr: 'inherit' }));
@@ -104,7 +104,8 @@ describe('the plugin through the real host', { timeout: 10 * 60_000 }, () => {
       if (!r.isError) break;
       await new Promise((x) => setTimeout(x, 500));
     } while (Date.now() < end);
-    assert.match(r.text, /^Browser Workflow is ready: the extension answers in Chrome \(extension 0\.0\.0, plugin 0\.0\.0\)\./);
+    const v = (f) => JSON.parse(readFileSync(f, 'utf8')).version;
+    assert.ok(r.text.startsWith(`Browser Workflow is ready: the extension answers in Chrome (extension ${v(join(EXT, 'src', 'manifest.json'))}, plugin ${v(join(ROOT, 'package.json'))}).`), r.text);
     log(`extension_status: ${r.text}`);
   });
 

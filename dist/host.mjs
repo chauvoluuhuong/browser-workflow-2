@@ -9,7 +9,7 @@ import { join as join2 } from "node:path";
 // src/ids.js
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-var STORE_EXTENSION_ID = "";
+var STORE_EXTENSION_ID = "jphglegjfdlhgcgiikpjjamghklgnnkd";
 var WEB_STORE_URL = STORE_EXTENSION_ID ? `https://chromewebstore.google.com/detail/${STORE_EXTENSION_ID}` : "https://chromewebstore.google.com/search/Browser%20Workflow";
 function bw2Home(env = process.env) {
   return env.BW2_HOME || join(homedir(), ".browser-workflow-2");

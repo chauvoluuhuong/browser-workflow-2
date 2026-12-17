@@ -161,7 +161,7 @@ describe('the widget and the side panel through the real host', { timeout: 10 * 
     mkdirSync(downloads, { recursive: true });
     writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true }, savefile: { default_directory: downloads } }));
     extDist = join(home, 'extension');
-    execFileSync(process.execPath, [join(EXT, 'scripts', 'build.mjs'), '--dev', '--out', extDist], { stdio: 'inherit' });
+    execFileSync(process.execPath, [join(EXT, 'scripts', 'build.mjs'), '--dev', '--no-plan-limits', '--out', extDist], { stdio: 'inherit' });
     const env = { ...process.env, HOME: home, BW2_HOME: join(home, '.browser-workflow-2'), BW2_HOST_DIRS: join(profile, 'NativeMessagingHosts') };
     client = new Client({ name: 'views-e2e', version: '0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'dist', 'server.mjs')], env, stderr: 'inherit' }));
