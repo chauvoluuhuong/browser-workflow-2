@@ -8,8 +8,8 @@ export const HOST_NAME = 'com.browser_workflow_2.host';
 /** The extension's id in development builds (a throwaway public key; the private key was never kept). */
 export const DEV_EXTENSION_ID = 'iickjddceohcklpodfeekggppkcilbgj';
 
-/** The extension's id on the Chrome Web Store: a placeholder until the first upload (the release package fills it). */
-export const STORE_EXTENSION_ID = '';
+/** The extension's id on the Chrome Web Store (given at the first upload, 2026-12-16). */
+export const STORE_EXTENSION_ID = 'jphglegjfdlhgcgiikpjjamghklgnnkd';
 
 /** Where the user gets the extension. */
 export const WEB_STORE_URL = STORE_EXTENSION_ID

@@ -1,7 +1,7 @@
 {
   "name": "browser-workflow-2",
   "displayName": "Browser Workflow",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Teach Claude a task on a website once; it saves it as a workflow that runs fast in your own Chrome through the Browser Workflow extension.",
   "author": { "name": "chauvoluuhuong" },
   "license": "AGPL-3.0-only",

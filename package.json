@@ -1,6 +1,6 @@
 {
   "name": "browser-workflow-2",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Claude plugin for Browser Workflow 2: Claude builds, runs and fixes browser workflows through the Browser Workflow Chrome extension.",

@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEV_EXTENSION_ID, HOST_NAME } from '../src/ids.js';
+import { DEV_EXTENSION_ID, HOST_NAME, STORE_EXTENSION_ID } from '../src/ids.js';
 import { launcherScript, manifestDirs, registerHost } from '../src/register.js';
 
 const temp = () => mkdtempSync(join(tmpdir(), 'bw2-register-'));
@@ -20,7 +20,7 @@ test('macOS: host, launcher and manifest, written once', () => {
     const manifestFile = join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', `${HOST_NAME}.json`);
     assert.deepEqual(r.changed.sort(), [join(dir, 'host.mjs'), join(dir, 'host.sh'), manifestFile].sort());
     const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-    assert.deepEqual(manifest, { name: HOST_NAME, description: manifest.description, path: join(dir, 'host.sh'), type: 'stdio', allowed_origins: [`chrome-extension://${DEV_EXTENSION_ID}/`] });
+    assert.deepEqual(manifest, { name: HOST_NAME, description: manifest.description, path: join(dir, 'host.sh'), type: 'stdio', allowed_origins: [`chrome-extension://${DEV_EXTENSION_ID}/`, `chrome-extension://${STORE_EXTENSION_ID}/`] });
     const launcher = readFileSync(join(dir, 'host.sh'), 'utf8');
     assert.match(launcher, /^#!\/bin\/sh/);
     assert.match(launcher, /NODE='\/opt\/node\/bin\/node'/);

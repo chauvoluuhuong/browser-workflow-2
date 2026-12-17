@@ -1,4 +1,4 @@
-// node_modules/preact/dist/preact.module.js
+// ../../../node_modules/preact/dist/preact.module.js
 var e, t, n, r, i, a, o, s, c, l, u, d, f, p, m, h = {}, g = [], _ = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i, v = Array.isArray;
 function y(e, t) {
 	for (var n in t) e[n] = t[n];
@@ -270,7 +270,7 @@ e = g.slice, t = { __e: function(e, t, n, r) {
 }, C.prototype.render = S, r = [], a = typeof Promise == "function" ? Promise.prototype.then.bind(Promise.resolve()) : setTimeout, o = function(e, t) {
 	return e.__v.__b - t.__v.__b;
 }, D.__r = 0, s = Math.random().toString(8), c = "__d" + s, l = "__a" + s, u = /(PointerCapture)$|Capture$/i, d = 0, f = se(!1), p = se(!0), m = 0;
-// node_modules/preact/hooks/dist/hooks.module.js
+// ../../../node_modules/preact/hooks/dist/hooks.module.js
 var _e, A, ve, ye, be = 0, j = [], M = t, N = M.__b, xe = M.__r, Se = M.diffed, Ce = M.__c, we = M.unmount, Te = M.__;
 function Ee(e, t) {
 	M.__h && M.__h(A, e, be || t), be = 0;
@@ -2114,7 +2114,7 @@ function st({ draft: e, primary: t }) {
 		]
 	});
 }
-// node_modules/marked/lib/marked.esm.js
+// ../../../node_modules/marked/lib/marked.esm.js
 function ct() {
 	return {
 		async: !1,
@@ -3689,7 +3689,7 @@ function or(...e) {
 J.use = or, J.walkTokens = function(e, t) {
 	return ar.walkTokens(e, t);
 }, J.parseInline = ar.parseInline, J.Parser = tr, J.parser = tr.parse, J.Renderer = $n, J.TextRenderer = er, J.Lexer = Qn, J.lexer = Qn.lex, J.Tokenizer = Zn, J.Hooks = nr, J.parse = J, J.options, J.setOptions, J.walkTokens, J.parseInline, tr.parse, Qn.lex;
-// node_modules/dompurify/dist/purify.es.mjs
+// ../../../node_modules/dompurify/dist/purify.es.mjs
 function sr(e, t) {
 	this.v = e, this.k = t;
 }
@@ -6963,7 +6963,7 @@ function $a({ onOpened: e, refresh: t }) {
 	});
 }
 // ui/views/setup.tsx
-var eo = "https://chromewebstore.google.com/search/Browser%20Workflow";
+var eo = "https://chromewebstore.google.com/detail/jphglegjfdlhgcgiikpjjamghklgnnkd";
 function to({ link: e, onReady: t }) {
 	let n = z(), { t: r } = L();
 	return /* @__PURE__ */ R(S, { children: [

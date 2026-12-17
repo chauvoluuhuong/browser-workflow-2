@@ -8,7 +8,7 @@ import { useImportFile } from './library.js';
 import { LanguagePicker } from './misc.js';
 
 /** The Chrome Web Store page of the extension, when the plugin did not say. */
-const STORE = 'https://chromewebstore.google.com/search/Browser%20Workflow';
+const STORE = 'https://chromewebstore.google.com/detail/jphglegjfdlhgcgiikpjjamghklgnnkd';
 
 /** Chrome is closed or Browser Workflow isn't in it: what to do, and Check again. */
 export function GetExtension({ link, onReady }: { link?: string; onReady?: () => void }) {
